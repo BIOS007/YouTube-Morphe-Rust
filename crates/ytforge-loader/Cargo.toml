@@ -1,0 +1,17 @@
+[package]
+name = "ytforge-loader"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "ytforge"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+ytforge-core = { path = "../ytforge-core" }
+ytforge-runtime = { path = "../ytforge-runtime" }

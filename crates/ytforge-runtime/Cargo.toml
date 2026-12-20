@@ -1,0 +1,18 @@
+[package]
+name = "ytforge-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+reqwest.workspace = true
+rquickjs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+wasmi.workspace = true
+ytforge-core = { path = "../ytforge-core" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+rquickjs = { version = "0.15", features = ["bindgen"] }

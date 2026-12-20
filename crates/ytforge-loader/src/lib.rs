@@ -1,0 +1,103 @@
+//! JNI entrypoint for `libytforge.so` (`app.ytforge.bridge.YtForgeNative`).
+
+pub mod state;
+
+use jni::objects::{JClass, JString};
+use jni::sys::{jboolean, jstring, JNI_FALSE, JNI_TRUE};
+use jni::JNIEnv;
+use ytforge_core::config::YTFORGE_VERSION;
+
+fn get_string(env: &mut JNIEnv, input: &JString) -> String {
+    env.get_string(input)
+        .map(|s| s.into())
+        .unwrap_or_default()
+}
+
+fn to_jstring(env: &JNIEnv, value: &str) -> jstring {
+    env.new_string(value)
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_ytforge_bridge_YtForgeNative_nativeGetVersion(
+    env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    to_jstring(&env, YTFORGE_VERSION)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_ytforge_bridge_YtForgeNative_nativeInit(
+    mut env: JNIEnv,
+    _class: JClass,
+    data_dir: JString,
+    abi: JString,
+    host_version: JString,
+) -> jboolean {
+    let dir = get_string(&mut env, &data_dir);
+    let abi_s = get_string(&mut env, &abi);
+    let host_v = get_string(&mut env, &host_version);
+    match state::init_global(&dir, &abi_s, &host_v) {
+        Ok(_) => JNI_TRUE,
+        Err(_) => JNI_FALSE,
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_ytforge_bridge_YtForgeNative_nativeGetUi(
+    mut env: JNIEnv,
+    _class: JClass,
+    screen_id: JString,
+) -> jstring {
+    let id = get_string(&mut env, &screen_id);
+    let json = match state::get_global() {
+        Some(st) => serde_json::to_string(&st.render_screen(&id)).unwrap_or_else(|_| "{}".into()),
+        None => serde_json::json!({"error": "ytforge not initialized"}).to_string(),
+    };
+    to_jstring(&env, &json)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_ytforge_bridge_YtForgeNative_nativeInvoke(
+    mut env: JNIEnv,
+    _class: JClass,
+    screen_id: JString,
+    action_id: JString,
+    value: JString,
+) -> jstring {
+    let scr = get_string(&mut env, &screen_id);
+    let act = get_string(&mut env, &action_id);
+    let val = get_string(&mut env, &value);
+    let json = match state::get_global() {
+        Some(st) => serde_json::to_string(&st.invoke_action(&scr, &act, &val))
+            .unwrap_or_else(|_| r#"{"ok":false,"message":"serialize error"}"#.into()),
+        None => r#"{"ok":false,"message":"ytforge not initialized"}"#.to_string(),
+    };
+    to_jstring(&env, &json)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_ytforge_bridge_YtForgeNative_nativeLookupVideo(
+    mut env: JNIEnv,
+    _class: JClass,
+    video_id_or_url: JString,
+) -> jstring {
+    let raw = get_string(&mut env, &video_id_or_url);
+    let json = match state::get_global() {
+        Some(st) => serde_json::to_string(&st.lookup_video(&raw)).unwrap_or_else(|_| "{}".into()),
+        None => serde_json::json!({"error": "ytforge not initialized"}).to_string(),
+    };
+    to_jstring(&env, &json)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_ytforge_bridge_YtForgeNative_nativeGetFloatingPillEnabled(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jboolean {
+    match state::get_global() {
+        Some(st) if st.is_floating_pill_enabled() => JNI_TRUE,
+        _ => JNI_FALSE,
+    }
+}

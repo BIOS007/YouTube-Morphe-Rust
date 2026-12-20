@@ -1,0 +1,7 @@
+{
+  "id": "wasm-video-counter",
+  "name": "WASM Video Counter",
+  "version": "0.2.0",
+  "description": "Fuel-metered WebAssembly (wasmi) video counter with capability gates",
+  "permissions": ["storage", "ui_toast"]
+}

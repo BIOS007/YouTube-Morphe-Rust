@@ -1,0 +1,28 @@
+# Rust / Cargo
+/target/
+**/target/
+
+# Gradle / Android
+.gradle/
+**/build/
+local.properties
+
+# Built native libraries copied into patch resources
+patches/src/main/resources/ytforge/lib/
+patches/src/main/resources/extensions/
+
+# Output artifacts & APKs
+*.apk
+*.apkm
+*.xapk
+*.mpp
+*.keystore
+*.jks
+dist/
+out/
+
+# Local secrets & IDE
+.idea/
+*.iml
+.vscode/
+*.log

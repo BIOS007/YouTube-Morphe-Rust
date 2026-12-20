@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "plugins": [
+    {
+      "id": "hello-video-info",
+      "name": "Hello Video Info",
+      "version": "0.1.0",
+      "runtime": "js",
+      "description": "Counts inspected videos and summarizes RYD/SponsorBlock hits",
+      "url": "https://example.com/ytforge/plugins/hello-video-info.js",
+      "sha256": "635ad43701f80737f6a7ace60ae898148df29bfa59d5bed8c3be7204f46bea0e",
+      "min_version": "0.1.0",
+      "permissions": [
+        "player_read",
+        "storage",
+        "ui_toast"
+      ]
+    },
+    {
+      "id": "wasm-video-counter",
+      "name": "WASM Video Counter",
+      "version": "0.2.0",
+      "runtime": "wasm",
+      "description": "Fuel-metered WebAssembly (wasmi) video counter with capability gates",
+      "url": "https://example.com/ytforge/plugins/wasm-video-counter.wasm",
+      "sha256": "28daf5618867a48321111587cd234c2fcd5fa574df71553790b341d499b2d373",
+      "min_version": "0.2.0",
+      "permissions": [
+        "storage",
+        "ui_toast"
+      ]
+    }
+  ]
+}
