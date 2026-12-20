@@ -53,6 +53,9 @@ pub struct UserSettings {
     pub floating_pill_enabled: bool,
     pub floating_pill_x: i32,
     pub floating_pill_y: i32,
+    pub developer_mode: bool,
+    /// `"auto"` (follow device locale), `"th"`, or `"en"`.
+    pub language: String,
     pub registry_url: String,
     pub sponsorblock_categories: Vec<String>,
     pub disabled_plugins: Vec<String>,
@@ -64,9 +67,11 @@ impl Default for UserSettings {
             dearrow_enabled: true,
             ryd_enabled: true,
             sponsorblock_enabled: true,
-            floating_pill_enabled: true,
+            floating_pill_enabled: false,
             floating_pill_x: 24,
             floating_pill_y: 260,
+            developer_mode: false,
+            language: "auto".to_string(),
             registry_url: String::new(),
             sponsorblock_categories: vec![
                 "sponsor".to_string(),
@@ -77,5 +82,42 @@ impl Default for UserSettings {
             ],
             disabled_plugins: Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_are_friendly_for_new_users() {
+        let s = UserSettings::default();
+        assert!(s.dearrow_enabled);
+        assert!(s.ryd_enabled);
+        assert!(s.sponsorblock_enabled);
+        assert!(!s.floating_pill_enabled);
+        assert!(!s.developer_mode);
+        assert_eq!(s.language, "auto");
+    }
+
+    #[test]
+    fn upgrades_v020_settings_json_cleanly() {
+        let legacy = r#"{
+            "dearrow_enabled": true,
+            "ryd_enabled": false,
+            "sponsorblock_enabled": true,
+            "floating_pill_enabled": true,
+            "floating_pill_x": 40,
+            "floating_pill_y": 300,
+            "registry_url": "https://example.com/index.json",
+            "sponsorblock_categories": ["sponsor"],
+            "disabled_plugins": ["old-plugin"]
+        }"#;
+        let upgraded: UserSettings = serde_json::from_str(legacy).unwrap();
+        assert!(!upgraded.ryd_enabled);
+        assert!(upgraded.floating_pill_enabled);
+        assert!(!upgraded.developer_mode);
+        assert_eq!(upgraded.language, "auto");
+        assert_eq!(upgraded.disabled_plugins, vec!["old-plugin"]);
     }
 }

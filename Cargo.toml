@@ -7,24 +7,25 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
 jni = "0.21"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "gzip"] }
-rquickjs = "0.15"
-rusqlite = { version = "0.44", features = ["bundled"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+rquickjs = { version = "0.15", features = ["disable-assertions"] }
+rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread"] }
 urlencoding = "2"
-wasmi = "2.0"
+wasmi = { version = "2.0", default-features = false, features = ["stable", "std", "validate", "auto-dispatch"] }
 
 [profile.release]
-opt-level = "s"
-lto = "thin"
+opt-level = "z"
+lto = "fat"
 codegen-units = 1
+panic = "abort"
 strip = "symbols"

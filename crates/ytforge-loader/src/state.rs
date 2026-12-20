@@ -19,7 +19,8 @@ use ytforge_core::registry::{
     fetch_registry_index,
 };
 use ytforge_core::ui_wire::{
-    build_inspector_screen, build_plugins_screen, build_settings_screen, UiActionResult, UiScreen,
+    build_inspector_screen, build_plugins_screen, build_settings_screen, normalize_lang_pref,
+    resolve_lang, UiActionResult, UiScreen,
 };
 use ytforge_runtime::manager::PluginManager;
 
@@ -39,9 +40,11 @@ pub struct LookupBundle {
 
 struct MutableState {
     settings: UserSettings,
+    device_lang: String,
     plugins: PluginManager,
     last_status: String,
     last_video_id: String,
+    has_lookup: bool,
     last_summary_title: String,
     last_summary_body: String,
     last_summary_badge: String,
@@ -143,14 +146,27 @@ impl YtForgeState {
             sponsorblock,
             inner: Mutex::new(MutableState {
                 settings,
+                device_lang: "en".into(),
                 plugins,
                 last_status: format!("Loaded cleanly ({count} plugin(s))"),
                 last_video_id: "aqz-KE-bpKQ".into(),
+                has_lookup: false,
                 last_summary_title: "No lookup run yet".into(),
-                last_summary_body: "Tap Inspect or Quick Test to fetch DeArrow, RYD, SponsorBlock, and run QuickJS plugins.".into(),
+                last_summary_body: "Tap Inspect or Quick Test to fetch DeArrow, RYD, SponsorBlock, and run QuickJS + wasmi plugins.".into(),
                 last_summary_badge: "IDLE".into(),
             }),
         })
+    }
+
+    pub fn set_device_language(&self, lang_tag: &str) {
+        let normalized = if lang_tag.trim().to_ascii_lowercase().starts_with("th") {
+            "th"
+        } else {
+            "en"
+        };
+        if let Ok(mut g) = self.inner.lock() {
+            g.device_lang = normalized.into();
+        }
     }
 
     pub fn is_floating_pill_enabled(&self) -> bool {
@@ -176,21 +192,64 @@ impl YtForgeState {
                     "state lock poisoned",
                     &self.abi,
                     &self.host_version,
+                    "en",
                 );
             }
         };
+        let lang = resolve_lang(&guard.settings.language, &guard.device_lang);
+        let th = lang == "th";
         match screen_id {
-            "plugins" => build_plugins_screen(
+            "plugins" if guard.settings.developer_mode => build_plugins_screen(
                 &guard.settings,
                 &guard.plugins.list_ui_summaries(),
                 &guard.last_status,
+                &guard.device_lang,
             ),
-            "inspector" => build_inspector_screen(
-                &guard.last_video_id,
-                &guard.last_summary_title,
-                &guard.last_summary_body,
-                &guard.last_summary_badge,
-            ),
+            "inspector" => {
+                let (title, body, badge) = if !guard.has_lookup {
+                    if guard.settings.developer_mode {
+                        if th {
+                            (
+                                "ยังไม่มีผลการตรวจสอบ",
+                                "แตะตรวจสอบ หรือทดสอบด่วน เพื่อดึง DeArrow, RYD, SponsorBlock และรันปลั๊กอิน QuickJS + wasmi",
+                                "IDLE",
+                            )
+                        } else {
+                            (
+                                guard.last_summary_title.as_str(),
+                                guard.last_summary_body.as_str(),
+                                guard.last_summary_badge.as_str(),
+                            )
+                        }
+                    } else if th {
+                        (
+                            "ยังไม่มีข้อมูลคลิป",
+                            "ใส่รหัสหรือลิงก์วิดีโอแล้วแตะตรวจสอบเพื่อดูรายละเอียด",
+                            "พร้อมใช้งาน",
+                        )
+                    } else {
+                        (
+                            "No video checked yet",
+                            "Enter a YouTube video ID or link and tap Check to see details.",
+                            "READY",
+                        )
+                    }
+                } else {
+                    (
+                        guard.last_summary_title.as_str(),
+                        guard.last_summary_body.as_str(),
+                        guard.last_summary_badge.as_str(),
+                    )
+                };
+                build_inspector_screen(
+                    &guard.settings,
+                    &guard.last_video_id,
+                    title,
+                    body,
+                    badge,
+                    &guard.device_lang,
+                )
+            }
             _ => build_settings_screen(
                 &guard.settings,
                 &stats,
@@ -198,6 +257,7 @@ impl YtForgeState {
                 &guard.last_status,
                 &self.abi,
                 &self.host_version,
+                &guard.device_lang,
             ),
         }
     }
@@ -387,6 +447,7 @@ impl YtForgeState {
 
         if let Ok(mut guard) = self.inner.lock() {
             guard.last_video_id = video_id.clone();
+            guard.has_lookup = true;
             guard.last_summary_title = format!("Video: {video_id}");
             guard.last_summary_body = lines.join("\n");
             guard.last_summary_badge = badge.into();
@@ -402,10 +463,21 @@ impl YtForgeState {
         let mut ok = true;
         let message: String;
 
+        let (dev_mode, lang) = self
+            .inner
+            .lock()
+            .map(|g| (g.settings.developer_mode, resolve_lang(&g.settings.language, &g.device_lang)))
+            .unwrap_or((false, "en"));
+        let th = lang == "th";
+
         match action_id {
             "switch_tab" => {
                 target_screen = value.to_string();
                 message = format!("Switched to {target_screen}");
+            }
+            "back_to_settings" => {
+                target_screen = "settings".into();
+                message = "Back to settings".into();
             }
             "toggle_dearrow" => {
                 if let Ok(mut g) = self.inner.lock() {
@@ -435,23 +507,95 @@ impl YtForgeState {
                 message = "Updated SponsorBlock".into();
             }
             "toggle_floating_pill" => {
+                let enabled = value == "true";
                 if let Ok(mut g) = self.inner.lock() {
-                    g.settings.floating_pill_enabled = value == "true";
+                    g.settings.floating_pill_enabled = enabled;
                     save_settings(&self.settings_path, &g.settings);
                     g.last_status = format!(
                         "Floating Pill {}",
-                        if g.settings.floating_pill_enabled { "ON" } else { "OFF" }
+                        if enabled { "ON" } else { "OFF" }
                     );
                 }
+                toast = Some(if th {
+                    if enabled {
+                        "เปิดปุ่มลัดลอยบนหน้าจอแล้ว".into()
+                    } else {
+                        "ซ่อนปุ่มลัดลอยแล้ว".into()
+                    }
+                } else if enabled {
+                    "Floating Quick Button enabled".into()
+                } else {
+                    "Floating Quick Button hidden".into()
+                });
                 message = "Updated Floating Pill".into();
+            }
+            "toggle_developer_mode" => {
+                let enabled = value == "true";
+                let mut new_th = th;
+                if let Ok(mut g) = self.inner.lock() {
+                    g.settings.developer_mode = enabled;
+                    save_settings(&self.settings_path, &g.settings);
+                    g.last_status = format!(
+                        "Developer Mode {}",
+                        if enabled { "ON" } else { "OFF" }
+                    );
+                    new_th = resolve_lang(&g.settings.language, &g.device_lang) == "th";
+                }
+                if !enabled && (target_screen == "plugins" || target_screen == "inspector") {
+                    target_screen = "settings".into();
+                }
+                toast = Some(if new_th {
+                    if enabled {
+                        "เปิดโหมดนักพัฒนาแล้ว".into()
+                    } else {
+                        "กลับสู่โหมดทั่วไปแล้ว".into()
+                    }
+                } else if enabled {
+                    "Developer Mode enabled".into()
+                } else {
+                    "Switched to Simple Mode".into()
+                });
+                message = "Updated Developer Mode".into();
+            }
+            "set_language" => {
+                let pref = normalize_lang_pref(value);
+                let resolved = if let Ok(mut g) = self.inner.lock() {
+                    g.settings.language = pref.into();
+                    save_settings(&self.settings_path, &g.settings);
+                    let res = resolve_lang(&g.settings.language, &g.device_lang);
+                    g.last_status = format!("Language: {pref} ({res})");
+                    res
+                } else {
+                    "en"
+                };
+                toast = Some(match (pref, resolved) {
+                    ("th", _) => "เปลี่ยนภาษาเป็นภาษาไทยแล้ว".into(),
+                    ("en", _) => "Language set to English".into(),
+                    (_, "th") => "ใช้ภาษาตามระบบ (ไทย)".into(),
+                    _ => "Following system language (English)".into(),
+                });
+                message = format!("Language set to {pref}");
             }
             "clear_cache" => {
                 let removed = self.cache.clear_all().unwrap_or(0);
                 if let Ok(mut g) = self.inner.lock() {
                     g.last_status = format!("Cleared {removed} cached row(s)");
                 }
-                toast = Some(format!("Cleared {removed} cached entries"));
-                message = format!("Cleared {removed} cached entries");
+                let msg = if dev_mode {
+                    if th {
+                        format!("ล้างแคช SQLite {removed} รายการแล้ว")
+                    } else {
+                        format!("Cleared {removed} cached entries")
+                    }
+                } else if th {
+                    format!("ล้างข้อมูลที่บันทึกไว้ {removed} รายการแล้ว")
+                } else if removed == 1 {
+                    "Cleared 1 saved item".into()
+                } else {
+                    format!("Cleared {removed} saved items")
+                };
+                toast = Some(msg.clone());
+                message = msg;
             }
             "reload_plugins" => {
                 if let Ok(mut g) = self.inner.lock() {
@@ -626,11 +770,14 @@ impl YtForgeState {
             }
         }
 
+        let screen = self.render_screen(&target_screen);
+        let resolved_lang = screen.lang.clone();
         UiActionResult {
             ok,
             message,
-            screen: self.render_screen(&target_screen),
+            screen,
             toast,
+            lang: resolved_lang,
             floating_pill_enabled: self.is_floating_pill_enabled(),
         }
     }

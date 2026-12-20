@@ -1,5 +1,5 @@
-//! Sunbird-inspired JSON UI-op batch schema (`ui_wire`).
-//! Rust emits declarative screens; the thin Kotlin `YtForgeUiRenderer` renders native Android views.
+//! Declarative JSON UI-op batch schema (`ui_wire`).
+//! Rust emits declarative screens; the thin Java `YtForgeUiRenderer` renders native Android views.
 
 use serde::{Deserialize, Serialize};
 
@@ -12,6 +12,8 @@ pub struct UiScreen {
     pub title: String,
     pub subtitle: String,
     pub version: String,
+    #[serde(default)]
+    pub lang: String,
     pub tabs: Vec<UiTab>,
     pub sections: Vec<UiSection>,
 }
@@ -30,6 +32,13 @@ pub struct UiSection {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UiChoiceOption {
+    pub value: String,
+    pub label: String,
+    pub selected: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum UiNode {
     Toggle {
@@ -44,6 +53,11 @@ pub enum UiNode {
         label: String,
         #[serde(default)]
         style: String,
+    },
+    ChoiceRow {
+        id: String,
+        label: String,
+        options: Vec<UiChoiceOption>,
     },
     TextInput {
         id: String,
@@ -84,24 +98,92 @@ pub struct UiActionResult {
     pub screen: UiScreen,
     #[serde(default)]
     pub toast: Option<String>,
+    #[serde(default)]
+    pub lang: String,
     pub floating_pill_enabled: bool,
 }
 
-fn nav_tabs(active_id: &str) -> Vec<UiTab> {
+/// Normalize a user language preference into `"auto"`, `"th"`, or `"en"`.
+pub fn normalize_lang_pref(pref: &str) -> &'static str {
+    let lower = pref.trim().to_ascii_lowercase();
+    if lower.starts_with("th") {
+        "th"
+    } else if lower.starts_with("en") {
+        "en"
+    } else {
+        "auto"
+    }
+}
+
+/// Resolve the effective UI language (`"th"` or `"en"`) from user preference and device locale.
+pub fn resolve_lang(pref: &str, device_lang: &str) -> &'static str {
+    match normalize_lang_pref(pref) {
+        "th" => "th",
+        "en" => "en",
+        _ => {
+            if device_lang.trim().to_ascii_lowercase().starts_with("th") {
+                "th"
+            } else {
+                "en"
+            }
+        }
+    }
+}
+
+fn pick<'a>(th: bool, th_text: &'a str, en_text: &'a str) -> &'a str {
+    if th { th_text } else { en_text }
+}
+
+fn format_item_count(count: u64, th: bool) -> String {
+    if th {
+        format!("{count} รายการ")
+    } else if count == 1 {
+        "1 item".into()
+    } else {
+        format!("{count} items")
+    }
+}
+
+fn language_choice_node(pref: &str, th: bool) -> UiNode {
+    let normalized = normalize_lang_pref(pref);
+    UiNode::ChoiceRow {
+        id: "set_language".into(),
+        label: pick(th, "ภาษา", "Language").into(),
+        options: vec![
+            UiChoiceOption {
+                value: "auto".into(),
+                label: pick(th, "อัตโนมัติ", "Auto").into(),
+                selected: normalized == "auto",
+            },
+            UiChoiceOption {
+                value: "th".into(),
+                label: "ไทย".into(),
+                selected: normalized == "th",
+            },
+            UiChoiceOption {
+                value: "en".into(),
+                label: "English".into(),
+                selected: normalized == "en",
+            },
+        ],
+    }
+}
+
+fn nav_tabs(active_id: &str, th: bool) -> Vec<UiTab> {
     vec![
         UiTab {
             id: "settings".into(),
-            label: "Settings".into(),
+            label: pick(th, "ตั้งค่า", "Settings").into(),
             active: active_id == "settings",
         },
         UiTab {
             id: "plugins".into(),
-            label: "Plugins".into(),
+            label: pick(th, "ปลั๊กอิน", "Plugins").into(),
             active: active_id == "plugins",
         },
         UiTab {
             id: "inspector".into(),
-            label: "Inspector".into(),
+            label: pick(th, "ตรวจสอบ", "Inspector").into(),
             active: active_id == "inspector",
         },
     ]
@@ -114,51 +196,213 @@ pub fn build_settings_screen(
     last_status: &str,
     abi: &str,
     host_version: &str,
+    device_lang: &str,
 ) -> UiScreen {
+    let lang = resolve_lang(&settings.language, device_lang);
+    let th = lang == "th";
+
+    if !settings.developer_mode {
+        let count_text = format_item_count(cache.total_entries, th);
+        let clear_label = if th {
+            format!("ล้างแคชข้อมูล ({count_text})")
+        } else {
+            format!("Clear Cached Data ({count_text})")
+        };
+
+        return UiScreen {
+            screen_id: "settings".into(),
+            title: "YTForge".into(),
+            subtitle: pick(th, "ตัวช่วยเสริม YouTube", "YouTube Companion").into(),
+            version: YTFORGE_VERSION.into(),
+            lang: lang.into(),
+            tabs: Vec::new(),
+            sections: vec![
+                UiSection {
+                    title: pick(th, "ฟีเจอร์หลัก", "Features").into(),
+                    nodes: vec![
+                        UiNode::Toggle {
+                            id: "toggle_dearrow".into(),
+                            label: pick(
+                                th,
+                                "ปรับชื่อและปกคลิปให้น่าเชื่อถือ",
+                                "Cleaner Titles & Thumbnails",
+                            )
+                            .into(),
+                            description: pick(
+                                th,
+                                "ลดชื่อคลิกเบตและเลือกปกคลิปที่ตรงกับเนื้อหา",
+                                "Reduces clickbait titles and picks clearer thumbnails",
+                            )
+                            .into(),
+                            checked: settings.dearrow_enabled,
+                        },
+                        UiNode::Toggle {
+                            id: "toggle_ryd".into(),
+                            label: pick(th, "แสดงจำนวน Dislike", "Show Dislike Counts").into(),
+                            description: pick(
+                                th,
+                                "ดูยอดกดไม่ชอบโดยประมาณจากชุมชนผู้ใช้",
+                                "Estimated community dislike counts for videos",
+                            )
+                            .into(),
+                            checked: settings.ryd_enabled,
+                        },
+                        UiNode::Toggle {
+                            id: "toggle_sponsorblock".into(),
+                            label: pick(th, "ตรวจจับช่วงสปอนเซอร์", "Sponsor Segment Info").into(),
+                            description: pick(
+                                th,
+                                "ช่วยระบุช่วงโฆษณาและช่วงเกริ่นนำในคลิป",
+                                "Identifies sponsor reads, intros, and outros",
+                            )
+                            .into(),
+                            checked: settings.sponsorblock_enabled,
+                        },
+                    ],
+                },
+                UiSection {
+                    title: pick(th, "การแสดงผลและภาษา", "Display & Language").into(),
+                    nodes: vec![
+                        UiNode::Toggle {
+                            id: "toggle_floating_pill".into(),
+                            label: pick(th, "ปุ่มลัดลอยบนหน้าจอ", "Floating Quick Button").into(),
+                            description: pick(
+                                th,
+                                "ปิดไว้เพื่อไม่บังหน้าจอ เปิดใหม่ได้จากทางลัดแอป YTForge",
+                                "Off by default so it stays out of the way. Reopen from the YTForge app shortcut.",
+                            )
+                            .into(),
+                            checked: settings.floating_pill_enabled,
+                        },
+                        language_choice_node(&settings.language, th),
+                    ],
+                },
+                UiSection {
+                    title: pick(th, "ข้อมูลและการตั้งค่าเพิ่มเติม", "Data & More").into(),
+                    nodes: vec![
+                        UiNode::StatusRow {
+                            label: pick(th, "ข้อมูลที่บันทึกไว้", "Saved data").into(),
+                            value: count_text,
+                        },
+                        UiNode::ActionButton {
+                            id: "clear_cache".into(),
+                            label: clear_label,
+                            style: "secondary".into(),
+                        },
+                        UiNode::Toggle {
+                            id: "toggle_developer_mode".into(),
+                            label: pick(
+                                th,
+                                "โหมดนักพัฒนา (ปลั๊กอิน & ตรวจสอบ)",
+                                "Developer Mode (Plugins & Inspector)",
+                            )
+                            .into(),
+                            description: pick(
+                                th,
+                                "สำหรับผู้ใช้ขั้นสูงที่ต้องการจัดการส่วนเสริมและดูข้อมูลเชิงลึก",
+                                "For power users who want plugins and video diagnostics",
+                            )
+                            .into(),
+                            checked: false,
+                        },
+                    ],
+                },
+            ],
+        };
+    }
+
     UiScreen {
         screen_id: "settings".into(),
         title: "YTForge Rust Runtime".into(),
         subtitle: format!("Companion Morphe Loader • v{YTFORGE_VERSION}"),
         version: YTFORGE_VERSION.into(),
-        tabs: nav_tabs("settings"),
+        lang: lang.into(),
+        tabs: nav_tabs("settings", th),
         sections: vec![
             UiSection {
-                title: "Built-in Modules".into(),
+                title: pick(th, "โมดูลในตัว (Built-in Modules)", "Built-in Modules").into(),
                 nodes: vec![
                     UiNode::Toggle {
                         id: "toggle_dearrow".into(),
-                        label: "DeArrow Branding".into(),
-                        description: "Privacy-preserving SHA-256 prefix title/thumbnail lookup".into(),
+                        label: pick(
+                            th,
+                            "DeArrow Branding",
+                            "DeArrow Branding",
+                        )
+                        .into(),
+                        description: pick(
+                            th,
+                            "ค้นหาชื่อและปกคลิปด้วย SHA-256 prefix เพื่อความเป็นส่วนตัว",
+                            "Privacy-preserving SHA-256 prefix title/thumbnail lookup",
+                        )
+                        .into(),
                         checked: settings.dearrow_enabled,
                     },
                     UiNode::Toggle {
                         id: "toggle_ryd".into(),
                         label: "Return YouTube Dislike".into(),
-                        description: "Community like/dislike ratio lookup with 429 backoff".into(),
+                        description: pick(
+                            th,
+                            "ดึงสัดส่วน Like/Dislike จากชุมชน พร้อมระบบ 429 backoff",
+                            "Community like/dislike ratio lookup with 429 backoff",
+                        )
+                        .into(),
                         checked: settings.ryd_enabled,
                     },
                     UiNode::Toggle {
                         id: "toggle_sponsorblock".into(),
                         label: "SponsorBlock Lookup".into(),
-                        description: format!(
-                            "Active categories: {}",
-                            settings.sponsorblock_categories.join(", ")
-                        ),
+                        description: if th {
+                            format!(
+                                "หมวดที่เปิดใช้งาน: {}",
+                                settings.sponsorblock_categories.join(", ")
+                            )
+                        } else {
+                            format!(
+                                "Active categories: {}",
+                                settings.sponsorblock_categories.join(", ")
+                            )
+                        },
                         checked: settings.sponsorblock_enabled,
                     },
                 ],
             },
             UiSection {
-                title: "Overlay & Access".into(),
-                nodes: vec![UiNode::Toggle {
-                    id: "toggle_floating_pill".into(),
-                    label: "Floating Mini-Pill".into(),
-                    description: "Draggable quick-access pill inside YouTube (can be hidden anytime)".into(),
-                    checked: settings.floating_pill_enabled,
-                }],
+                title: pick(th, "โอเวอร์เลย์ ภาษา และโหมด", "Overlay, Language & Mode").into(),
+                nodes: vec![
+                    UiNode::Toggle {
+                        id: "toggle_floating_pill".into(),
+                        label: pick(th, "ปุ่มลัดลอย (Floating Mini-Pill)", "Floating Mini-Pill")
+                            .into(),
+                        description: pick(
+                            th,
+                            "ปุ่มลัดลากได้ภายใน YouTube (กดค้างเพื่อซ่อน เปิดใหม่ได้จากทางลัดแอป)",
+                            "Draggable quick-access pill inside YouTube (long-press to hide)",
+                        )
+                        .into(),
+                        checked: settings.floating_pill_enabled,
+                    },
+                    language_choice_node(&settings.language, th),
+                    UiNode::Toggle {
+                        id: "toggle_developer_mode".into(),
+                        label: pick(
+                            th,
+                            "โหมดนักพัฒนา (ปลั๊กอิน & ตรวจสอบ)",
+                            "Developer Mode (Plugins & Inspector)",
+                        )
+                        .into(),
+                        description: pick(
+                            th,
+                            "ปิดเพื่อกลับสู่หน้าจอตั้งค่าแบบเรียบง่ายสำหรับผู้ใช้ทั่วไป",
+                            "Turn off to return to the clean Simple Mode settings screen",
+                        )
+                        .into(),
+                        checked: true,
+                    },
+                ],
             },
             UiSection {
-                title: "SQLite Cache & Diagnostics".into(),
+                title: pick(th, "SQLite Cache & การวินิจฉัย", "SQLite Cache & Diagnostics").into(),
                 nodes: vec![
                     UiNode::StatusRow {
                         label: "Host App".into(),
@@ -170,19 +414,22 @@ pub fn build_settings_screen(
                     },
                     UiNode::StatusRow {
                         label: "SQLite Cache".into(),
-                        value: format!("{} fresh / {} total entries", cache.fresh_entries, cache.total_entries),
+                        value: format!(
+                            "{} fresh / {} total entries",
+                            cache.fresh_entries, cache.total_entries
+                        ),
                     },
                     UiNode::StatusRow {
                         label: "Hybrid Plugins".into(),
                         value: format!("{plugin_count} loaded (QuickJS + wasmi)"),
                     },
                     UiNode::StatusRow {
-                        label: "Runtime Status".into(),
+                        label: pick(th, "สถานะรันไทม์", "Runtime Status").into(),
                         value: last_status.into(),
                     },
                     UiNode::ActionButton {
                         id: "clear_cache".into(),
-                        label: "Clear SQLite Cache".into(),
+                        label: pick(th, "ล้างแคช SQLite", "Clear SQLite Cache").into(),
                         style: "secondary".into(),
                     },
                 ],
@@ -195,12 +442,26 @@ pub fn build_plugins_screen(
     settings: &UserSettings,
     plugins: &[PluginSummaryUi],
     last_status: &str,
+    device_lang: &str,
 ) -> UiScreen {
+    let lang = resolve_lang(&settings.language, device_lang);
+    let th = lang == "th";
+
     let mut plugin_nodes: Vec<UiNode> = Vec::new();
     if plugins.is_empty() {
         plugin_nodes.push(UiNode::InfoCard {
-            title: "No QuickJS plugins installed".into(),
-            body: "Place .js plugins inside files/ytforge/plugins/ or install from an HTTPS SHA-256 index.json registry.".into(),
+            title: pick(
+                th,
+                "ยังไม่มีปลั๊กอิน QuickJS / WASM ที่ติดตั้ง",
+                "No QuickJS or WASM plugins installed",
+            )
+            .into(),
+            body: pick(
+                th,
+                "วางไฟล์ .js หรือ .wasm ใน files/ytforge/plugins/ หรือติดตั้งจาก HTTPS Registry index.json ที่ยืนยัน SHA-256",
+                "Place .js or .wasm plugins inside files/ytforge/plugins/ or install from an HTTPS SHA-256 index.json registry.",
+            )
+            .into(),
             badge: "EMPTY".into(),
         });
     } else {
@@ -226,17 +487,18 @@ pub fn build_plugins_screen(
 
     UiScreen {
         screen_id: "plugins".into(),
-        title: "Hybrid Plugin Manager".into(),
+        title: pick(th, "จัดการปลั๊กอิน (Hybrid Plugins)", "Hybrid Plugin Manager").into(),
         subtitle: "QuickJS (.js) + WebAssembly (wasmi .wasm) with capability gates".into(),
         version: YTFORGE_VERSION.into(),
-        tabs: nav_tabs("plugins"),
+        lang: lang.into(),
+        tabs: nav_tabs("plugins", th),
         sections: vec![
             UiSection {
-                title: "Installed Plugins".into(),
+                title: pick(th, "ปลั๊กอินที่ติดตั้ง", "Installed Plugins").into(),
                 nodes: plugin_nodes,
             },
             UiSection {
-                title: "Registry & Hot-Reload".into(),
+                title: pick(th, "รีจิสทรีและโหลดใหม่ (Registry)", "Registry & Hot-Reload").into(),
                 nodes: vec![
                     UiNode::TextInput {
                         id: "registry_url".into(),
@@ -244,25 +506,36 @@ pub fn build_plugins_screen(
                         hint: "https://example.com/plugins/index.json".into(),
                         value: settings.registry_url.clone(),
                         action_id: "sync_registry".into(),
-                        action_label: "Verify & Sync".into(),
+                        action_label: pick(th, "ตรวจสอบและซิงก์", "Verify & Sync").into(),
                     },
                     UiNode::ActionButton {
                         id: "reload_plugins".into(),
-                        label: "Hot-Reload Local Plugins".into(),
+                        label: pick(th, "โหลดปลั๊กอินในเครื่องใหม่", "Hot-Reload Local Plugins")
+                            .into(),
                         style: "primary".into(),
                     },
                     UiNode::ActionButton {
                         id: "install_sample_plugin".into(),
-                        label: "Install Sample JS Plugin (hello-video-info.js)".into(),
+                        label: pick(
+                            th,
+                            "ติดตั้งปลั๊กอินตัวอย่าง JS (hello-video-info.js)",
+                            "Install Sample JS Plugin (hello-video-info.js)",
+                        )
+                        .into(),
                         style: "secondary".into(),
                     },
                     UiNode::ActionButton {
                         id: "install_sample_wasm_plugin".into(),
-                        label: "Install Sample WASM Plugin (wasm-video-counter.wasm)".into(),
+                        label: pick(
+                            th,
+                            "ติดตั้งปลั๊กอินตัวอย่าง WASM (wasm-video-counter.wasm)",
+                            "Install Sample WASM Plugin (wasm-video-counter.wasm)",
+                        )
+                        .into(),
                         style: "secondary".into(),
                     },
                     UiNode::StatusRow {
-                        label: "Last Event".into(),
+                        label: pick(th, "เหตุการณ์ล่าสุด", "Last Event").into(),
                         value: last_status.into(),
                     },
                 ],
@@ -272,43 +545,100 @@ pub fn build_plugins_screen(
 }
 
 pub fn build_inspector_screen(
+    settings: &UserSettings,
     last_video_id: &str,
     last_summary_title: &str,
     last_summary_body: &str,
     last_summary_badge: &str,
+    device_lang: &str,
 ) -> UiScreen {
+    let lang = resolve_lang(&settings.language, device_lang);
+    let th = lang == "th";
     let default_id = if last_video_id.is_empty() {
         "aqz-KE-bpKQ".to_string()
     } else {
         last_video_id.to_string()
     };
+
+    if !settings.developer_mode {
+        return UiScreen {
+            screen_id: "inspector".into(),
+            title: pick(th, "ข้อมูลคลิป", "Video Info").into(),
+            subtitle: pick(
+                th,
+                "ตรวจดูชื่อคลิป ยอด Dislike และช่วงสปอนเซอร์",
+                "Check title, dislike counts, and sponsor info",
+            )
+            .into(),
+            version: YTFORGE_VERSION.into(),
+            lang: lang.into(),
+            tabs: Vec::new(),
+            sections: vec![
+                UiSection {
+                    title: pick(th, "ค้นหาคลิป", "Look Up a Video").into(),
+                    nodes: vec![
+                        UiNode::TextInput {
+                            id: "lookup_video_id".into(),
+                            label: pick(th, "รหัสหรือลิงก์วิดีโอ YouTube", "YouTube Video ID or Link")
+                                .into(),
+                            hint: "aqz-KE-bpKQ".into(),
+                            value: default_id,
+                            action_id: "lookup_video".into(),
+                            action_label: pick(th, "ตรวจสอบ", "Check").into(),
+                        },
+                        UiNode::ActionButton {
+                            id: "back_to_settings".into(),
+                            label: pick(th, "กลับไปหน้าตั้งค่า", "Back to Settings").into(),
+                            style: "secondary".into(),
+                        },
+                    ],
+                },
+                UiSection {
+                    title: pick(th, "ผลลัพธ์ล่าสุด", "Latest Result").into(),
+                    nodes: vec![UiNode::InfoCard {
+                        title: last_summary_title.into(),
+                        body: last_summary_body.into(),
+                        badge: last_summary_badge.into(),
+                    }],
+                },
+            ],
+        };
+    }
+
     UiScreen {
         screen_id: "inspector".into(),
-        title: "Video Signal Inspector".into(),
-        subtitle: "Live DeArrow • RYD • SponsorBlock • QuickJS Hooks".into(),
+        title: pick(th, "ตรวจสอบสัญญาณวิดีโอ (Inspector)", "Video Signal Inspector").into(),
+        subtitle: "Live DeArrow • RYD • SponsorBlock • QuickJS + wasmi Hooks".into(),
         version: YTFORGE_VERSION.into(),
-        tabs: nav_tabs("inspector"),
+        lang: lang.into(),
+        tabs: nav_tabs("inspector", th),
         sections: vec![
             UiSection {
-                title: "Lookup Video".into(),
+                title: pick(th, "ค้นหาวิดีโอ (Lookup Video)", "Lookup Video").into(),
                 nodes: vec![
                     UiNode::TextInput {
                         id: "lookup_video_id".into(),
-                        label: "YouTube Video ID or URL".into(),
+                        label: pick(th, "YouTube Video ID หรือ URL", "YouTube Video ID or URL")
+                            .into(),
                         hint: "aqz-KE-bpKQ".into(),
                         value: default_id,
                         action_id: "lookup_video".into(),
-                        action_label: "Inspect".into(),
+                        action_label: pick(th, "ตรวจสอบ", "Inspect").into(),
                     },
                     UiNode::ActionButton {
                         id: "lookup_sample".into(),
-                        label: "Quick Test: Big Buck Bunny (aqz-KE-bpKQ)".into(),
+                        label: pick(
+                            th,
+                            "ทดสอบด่วน: Big Buck Bunny (aqz-KE-bpKQ)",
+                            "Quick Test: Big Buck Bunny (aqz-KE-bpKQ)",
+                        )
+                        .into(),
                         style: "secondary".into(),
                     },
                 ],
             },
             UiSection {
-                title: "Latest Result".into(),
+                title: pick(th, "ผลลัพธ์ล่าสุด", "Latest Result").into(),
                 nodes: vec![UiNode::InfoCard {
                     title: last_summary_title.into(),
                     body: last_summary_body.into(),
@@ -323,23 +653,169 @@ pub fn build_inspector_screen(
 mod tests {
     use super::*;
 
+    fn sample_cache() -> CacheStats {
+        CacheStats {
+            total_entries: 3,
+            fresh_entries: 2,
+            namespaces: vec![],
+        }
+    }
+
+    fn visible_strings(screen: &UiScreen) -> Vec<String> {
+        let mut out = vec![screen.title.clone(), screen.subtitle.clone()];
+        for tab in &screen.tabs {
+            out.push(tab.label.clone());
+        }
+        for sec in &screen.sections {
+            out.push(sec.title.clone());
+            for node in &sec.nodes {
+                match node {
+                    UiNode::Toggle { label, description, .. } => {
+                        out.push(label.clone());
+                        out.push(description.clone());
+                    }
+                    UiNode::ActionButton { label, .. } => out.push(label.clone()),
+                    UiNode::ChoiceRow { label, options, .. } => {
+                        out.push(label.clone());
+                        for opt in options {
+                            out.push(opt.label.clone());
+                        }
+                    }
+                    UiNode::TextInput { label, hint, action_label, .. } => {
+                        out.push(label.clone());
+                        out.push(hint.clone());
+                        out.push(action_label.clone());
+                    }
+                    UiNode::StatusRow { label, value } => {
+                        out.push(label.clone());
+                        out.push(value.clone());
+                    }
+                    UiNode::InfoCard { title, body, badge } => {
+                        out.push(title.clone());
+                        out.push(body.clone());
+                        out.push(badge.clone());
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn assert_no_simple_mode_jargon(screen: &UiScreen) {
+        let visible = visible_strings(screen).join("\n").to_ascii_lowercase();
+        for banned in [
+            "quickjs",
+            "wasmi",
+            "wasm",
+            "sha-256",
+            "429 backoff",
+            "backoff",
+            "sqlite",
+            "index.json",
+            "morphe",
+            "rust runtime",
+            "native abi",
+            "dearrow",
+            "sponsorblock",
+        ] {
+            assert!(
+                !visible.contains(banned),
+                "Simple Mode leaked technical jargon '{banned}' in visible text: {visible}"
+            );
+        }
+    }
+
     #[test]
-    fn serializes_ui_wire_nodes_cleanly() {
-        let screen = build_settings_screen(
-            &UserSettings::default(),
-            &CacheStats {
-                total_entries: 3,
-                fresh_entries: 2,
-                namespaces: vec![],
-            },
-            1,
-            "ready",
-            "arm64-v8a",
-            "21.51.370",
-        );
+    fn resolves_language_from_preference_and_device_locale() {
+        assert_eq!(resolve_lang("auto", "th"), "th");
+        assert_eq!(resolve_lang("auto", "th-TH"), "th");
+        assert_eq!(resolve_lang("auto", "en-US"), "en");
+        assert_eq!(resolve_lang("auto", "ja-JP"), "en");
+        assert_eq!(resolve_lang("th", "en-US"), "th");
+        assert_eq!(resolve_lang("en", "th-TH"), "en");
+    }
+
+    #[test]
+    fn simple_mode_english_hides_tabs_and_jargon() {
+        let settings = UserSettings::default();
+        let screen = build_settings_screen(&settings, &sample_cache(), 2, "ready", "arm64-v8a", "21.35.448", "en");
+        assert_eq!(screen.lang, "en");
+        assert!(screen.tabs.is_empty());
+        assert_eq!(screen.subtitle, "YouTube Companion");
+
         let json = serde_json::to_string(&screen).unwrap();
-        assert!(json.contains("\"kind\":\"toggle\""));
-        assert!(json.contains("toggle_floating_pill"));
-        assert!(json.contains("2 fresh / 3 total entries"));
+        assert_no_simple_mode_jargon(&screen);
+        assert!(json.contains("Cleaner Titles & Thumbnails"));
+        assert!(json.contains("Show Dislike Counts"));
+        assert!(json.contains("Sponsor Segment Info"));
+        assert!(json.contains("Floating Quick Button"));
+        assert!(json.contains("Clear Cached Data (3 items)"));
+        assert!(json.contains("Developer Mode (Plugins & Inspector)"));
+        assert!(json.contains("\"kind\":\"choice_row\""));
+        assert!(json.contains("\"checked\":false"));
+    }
+
+    #[test]
+    fn simple_mode_thai_hides_tabs_and_jargon() {
+        let settings = UserSettings::default();
+        let screen = build_settings_screen(&settings, &sample_cache(), 2, "ready", "x86_64", "21.35.448", "th-TH");
+        assert_eq!(screen.lang, "th");
+        assert!(screen.tabs.is_empty());
+        assert_eq!(screen.subtitle, "ตัวช่วยเสริม YouTube");
+
+        let json = serde_json::to_string(&screen).unwrap();
+        assert_no_simple_mode_jargon(&screen);
+        assert!(json.contains("ปรับชื่อและปกคลิปให้น่าเชื่อถือ"));
+        assert!(json.contains("แสดงจำนวน Dislike"));
+        assert!(json.contains("ตรวจจับช่วงสปอนเซอร์"));
+        assert!(json.contains("ปุ่มลัดลอยบนหน้าจอ"));
+        assert!(json.contains("ปิดไว้เพื่อไม่บังหน้าจอ เปิดใหม่ได้จากทางลัดแอป YTForge"));
+        assert!(json.contains("ล้างแคชข้อมูล (3 รายการ)"));
+        assert!(json.contains("โหมดนักพัฒนา (ปลั๊กอิน & ตรวจสอบ)"));
+        assert!(json.contains("อัตโนมัติ"));
+    }
+
+    #[test]
+    fn simple_mode_inspector_stays_clean_with_back_button() {
+        let settings = UserSettings::default();
+        let screen = build_inspector_screen(&settings, "aqz-KE-bpKQ", "Video", "Summary", "OK", "th");
+        assert!(screen.tabs.is_empty());
+        let json = serde_json::to_string(&screen).unwrap();
+        assert_no_simple_mode_jargon(&screen);
+        assert!(json.contains("back_to_settings"));
+        assert!(json.contains("กลับไปหน้าตั้งค่า"));
+    }
+
+    #[test]
+    fn developer_mode_exposes_three_tabs_and_full_diagnostics_in_en_and_th() {
+        let mut settings = UserSettings::default();
+        settings.developer_mode = true;
+
+        let en_screen = build_settings_screen(&settings, &sample_cache(), 2, "ready", "arm64-v8a", "21.51.370", "en");
+        assert_eq!(en_screen.tabs.len(), 3);
+        assert_eq!(en_screen.tabs[0].label, "Settings");
+        assert_eq!(en_screen.tabs[1].label, "Plugins");
+        assert_eq!(en_screen.tabs[2].label, "Inspector");
+        let en_json = serde_json::to_string(&en_screen).unwrap();
+        assert!(en_json.contains("QuickJS + wasmi"));
+        assert!(en_json.contains("2 fresh / 3 total entries"));
+        assert!(en_json.contains("Host App"));
+        assert!(en_json.contains("Native ABI"));
+        assert!(en_json.contains("SHA-256"));
+        assert!(en_json.contains("429 backoff"));
+
+        let th_plugins = build_plugins_screen(&settings, &[], "ready", "th");
+        assert_eq!(th_plugins.tabs.len(), 3);
+        assert_eq!(th_plugins.tabs[0].label, "ตั้งค่า");
+        assert_eq!(th_plugins.tabs[1].label, "ปลั๊กอิน");
+        assert_eq!(th_plugins.tabs[2].label, "ตรวจสอบ");
+        let th_plugins_json = serde_json::to_string(&th_plugins).unwrap();
+        assert!(th_plugins_json.contains("index.json"));
+        assert!(th_plugins_json.contains("hello-video-info.js"));
+        assert!(th_plugins_json.contains("wasm-video-counter.wasm"));
+
+        let insp = build_inspector_screen(&settings, "aqz-KE-bpKQ", "Title", "Body", "LIVE OK", "en");
+        assert_eq!(insp.tabs.len(), 3);
+        assert!(serde_json::to_string(&insp).unwrap().contains("QuickJS + wasmi"));
     }
 }

@@ -37,6 +37,8 @@ public final class YtForgeNative {
 
     public static native boolean nativeInit(String dataDir, String abi, String hostVersion);
 
+    public static native void nativeSetLanguage(String langTag);
+
     public static native String nativeGetUi(String screenId);
 
     public static native String nativeInvoke(String screenId, String actionId, String value);

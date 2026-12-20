@@ -10,7 +10,7 @@ rquickjs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
+tokio = { version = "1", default-features = false, features = ["rt"] }
 wasmi.workspace = true
 ytforge-core = { path = "../ytforge-core" }
 

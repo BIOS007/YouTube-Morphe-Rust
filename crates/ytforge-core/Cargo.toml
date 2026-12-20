@@ -13,4 +13,4 @@ thiserror.workspace = true
 urlencoding.workspace = true
 
 [dev-dependencies]
-tokio.workspace = true
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "macros"] }

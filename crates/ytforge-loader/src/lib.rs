@@ -45,6 +45,18 @@ pub extern "system" fn Java_app_ytforge_bridge_YtForgeNative_nativeInit(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_app_ytforge_bridge_YtForgeNative_nativeSetLanguage(
+    mut env: JNIEnv,
+    _class: JClass,
+    lang_tag: JString,
+) {
+    let lang = get_string(&mut env, &lang_tag);
+    if let Some(st) = state::get_global() {
+        st.set_device_language(&lang);
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_app_ytforge_bridge_YtForgeNative_nativeGetUi(
     mut env: JNIEnv,
     _class: JClass,

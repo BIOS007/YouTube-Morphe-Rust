@@ -3,5 +3,5 @@
   "description": "Companion Morphe Patch Source injecting the YTForge Rust Native Loader and QuickJS plugin runtime.",
   "download_url": "",
   "signature_download_url": "",
-  "version": "0.2.0"
+  "version": "0.3.0"
 }

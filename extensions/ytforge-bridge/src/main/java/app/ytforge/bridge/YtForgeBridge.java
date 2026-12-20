@@ -12,13 +12,14 @@ import android.util.Log;
 
 import java.io.File;
 import java.lang.ref.WeakReference;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
  * Thin Java bridge injected into YouTube's {@code Application.onCreate()}.
- * Loads {@code libytforge.so}, tracks the foreground Activity, installs a dynamic App Shortcut,
- * and delegates Settings/Plugin UI rendering to {@link YtForgeUiRenderer}.
+ * Loads {@code libytforge.so}, syncs device locale, tracks the foreground Activity,
+ * installs a localized dynamic App Shortcut, and delegates UI rendering to {@link YtForgeUiRenderer}.
  */
 public final class YtForgeBridge {
     public static final String TAG = "YTForge";
@@ -31,6 +32,7 @@ public final class YtForgeBridge {
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
     private static volatile boolean initialized = false;
     private static volatile boolean nativeReady = false;
+    private static volatile String effectiveLang = normalizeLang(safeDeviceLang());
     private static volatile WeakReference<Activity> currentActivity = new WeakReference<>(null);
 
     private YtForgeBridge() {}
@@ -78,6 +80,7 @@ public final class YtForgeBridge {
             @Override
             public void onActivityDestroyed(Activity activity) {
                 FloatingPillOverlay.detach(activity);
+                YtForgeUiRenderer.dismissIfShowingFor(activity);
                 Activity cur = currentActivity.get();
                 if (cur == activity) {
                     currentActivity = new WeakReference<>(null);
@@ -97,12 +100,21 @@ public final class YtForgeBridge {
                     : "unknown";
             String hostVersion = readHostVersion(app);
             boolean ok = YtForgeNative.nativeInit(dataDir.getAbsolutePath(), abi, hostVersion);
+            String deviceLang = safeDeviceLang();
+            if (ok) {
+                try {
+                    YtForgeNative.nativeSetLanguage(deviceLang);
+                } catch (Throwable t) {
+                    Log.w(TAG, "nativeSetLanguage skipped: " + t.getMessage());
+                }
+            }
             nativeReady = ok;
-            Log.i(TAG, "libytforge.so v" + safeVersion() + " init=" + ok + " abi=" + abi + " host=" + hostVersion);
+            Log.i(TAG, "libytforge.so v" + safeVersion() + " init=" + ok
+                    + " abi=" + abi + " host=" + hostVersion + " lang=" + deviceLang);
             if (ok) {
                 MAIN.post(() -> {
                     Activity act = currentActivity.get();
-                    if (act != null && !act.isFinishing()) {
+                    if (isActivityAlive(act)) {
                         FloatingPillOverlay.sync(act, YtForgeNative.nativeGetFloatingPillEnabled());
                     }
                 });
@@ -112,18 +124,52 @@ public final class YtForgeBridge {
 
     public static void openSettings() {
         Activity act = currentActivity.get();
-        if (act != null && !act.isFinishing()) {
+        if (isActivityAlive(act)) {
             openSettings(act);
         }
     }
 
     public static void openSettings(final Activity activity) {
-        if (activity == null || activity.isFinishing()) return;
-        MAIN.post(() -> YtForgeUiRenderer.show(activity, "settings"));
+        if (!isActivityAlive(activity)) return;
+        MAIN.post(() -> {
+            if (isActivityAlive(activity)) {
+                YtForgeUiRenderer.show(activity, "settings");
+            }
+        });
     }
 
     public static boolean isNativeReady() {
         return nativeReady;
+    }
+
+    public static boolean isThai() {
+        return "th".equals(effectiveLang);
+    }
+
+    public static String getEffectiveLanguage() {
+        return effectiveLang;
+    }
+
+    public static void setEffectiveLanguage(Application app, String langTag) {
+        String normalized = normalizeLang(langTag);
+        if (!normalized.equals(effectiveLang)) {
+            effectiveLang = normalized;
+            if (app != null) {
+                try {
+                    SettingsShortcut.updateLabel(app, normalized);
+                } catch (Throwable t) {
+                    Log.w(TAG, "Shortcut label refresh skipped: " + t.getMessage());
+                }
+            }
+        }
+    }
+
+    public static boolean isActivityAlive(Activity activity) {
+        if (activity == null || activity.isFinishing()) return false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
+            return !activity.isDestroyed();
+        }
+        return true;
     }
 
     public static void runOnWorker(Runnable task) {
@@ -137,14 +183,14 @@ public final class YtForgeBridge {
     public static void syncPillFromNative(boolean enabled) {
         MAIN.post(() -> {
             Activity act = currentActivity.get();
-            if (act != null && !act.isFinishing()) {
+            if (isActivityAlive(act)) {
                 FloatingPillOverlay.sync(act, enabled);
             }
         });
     }
 
     private static void maybeHandleOpenIntent(Activity activity, Intent intent) {
-        if (intent == null) return;
+        if (intent == null || !isActivityAlive(activity)) return;
         String action = intent.getAction();
         if (ACTION_INSPECT_VIDEO.equals(action)) {
             String videoUrl = intent.getStringExtra(EXTRA_VIDEO_URL);
@@ -155,7 +201,11 @@ public final class YtForgeBridge {
                     if (nativeReady) {
                         YtForgeNative.nativeLookupVideo(videoUrl);
                     }
-                    MAIN.post(() -> YtForgeUiRenderer.show(activity, "inspector"));
+                    MAIN.post(() -> {
+                        if (isActivityAlive(activity)) {
+                            YtForgeUiRenderer.show(activity, "inspector");
+                        }
+                    });
                 });
                 return;
             }
@@ -168,6 +218,22 @@ public final class YtForgeBridge {
             intent.setAction(Intent.ACTION_MAIN);
         }
         MAIN.postDelayed(() -> openSettings(activity), 350L);
+    }
+
+    private static String safeDeviceLang() {
+        try {
+            String lang = Locale.getDefault().getLanguage();
+            return (lang == null || lang.isEmpty()) ? "en" : lang;
+        } catch (Throwable t) {
+            return "en";
+        }
+    }
+
+    private static String normalizeLang(String langTag) {
+        if (langTag != null && langTag.trim().toLowerCase(Locale.US).startsWith("th")) {
+            return "th";
+        }
+        return "en";
     }
 
     private static String readHostVersion(Application app) {
