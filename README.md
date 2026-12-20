@@ -37,8 +37,17 @@ Pairs cleanly alongside **`MorpheApp/morphe-patches`** (official Morphe handles 
 Requires Java 21, `morphe-desktop-2.8.0-all.jar` at `F:\Dowload\Project\Tools\Morphe\`, a built `patches-0.3.1.mpp`, and a base APK (auto-checks `F:\Dowload\YouTube\YouTube-21.35.448-patches-2.6.0.apk`):
 
 ```powershell
-# Android phone (arm64-v8a single-ABI)
+# Android phone (arm64-v8a single-ABI; supports .apk, .apkm, .apks, .xapk)
 .\scripts\patch-youtube.ps1 -Target phone
+
+# Patch an .apkm bundle directly and push to OriginOS /sdcard/Download/
+.\scripts\patch-youtube.ps1 -ApkPath "F:\Dowload\YouTube\youtube-21.51.370.apkm" -Target phone -PushOnly
+
+# Pull installed YouTube directly from device via ADB, patch, and push back
+.\scripts\patch-youtube.ps1 -PullFromDevice -Target phone -PushOnly
+
+# Auto-watch F:\Dowload\YouTube\ for new APK/APKM/APKS/XAPK releases
+.\scripts\watch-and-patch.ps1 -Target phone
 
 # MuMu Player (x86_64 single-ABI) + auto-install
 .\scripts\patch-youtube.ps1 -Target mumu -Install
@@ -47,7 +56,9 @@ Requires Java 21, `morphe-desktop-2.8.0-all.jar` at `F:\Dowload\Project\Tools\Mo
 .\scripts\patch-youtube.ps1 -Target universal
 ```
 
-> **Note:** `MorpheApp/morphe-patches v2.6.0` supports up to YouTube `21.35.448` (fails on `21.51.370` at `SearchResultsListBottomPaddingFingerprint`). `YTForge Rust Loader` patches both `21.51.370` and `app.morphe.android.youtube 21.35.448` cleanly. On **vivo OriginOS (V2352A)**, push the output APK to `/sdcard/Download/` and tap it in Files to install.  
+> **Note:** `MorpheApp/morphe-patches` **stable `v2.6.0`** supports up to YouTube `21.35.448`; **pre-release `v2.7.0-dev.10`** (`--prerelease`) patches `21.51.370` cleanly alongside `YTForge v0.3.1` (`145` applied, `0` failed; verified on MuMu `init=17 ms` and `libytforge.so v0.3.1` `init=11 ms` on `iQOO Z9 Turbo` Android `16`).
+> **CRITICAL WARNING:** Do **NOT** patch standalone `com.google.android.youtube` with `YTForge` alone (without `MorpheApp/morphe-patches` / `GmsCore support`) — GMS kills the app with `FATAL EXCEPTION: DG / PackageVerificationRslt: not allowed`. `scripts/patch-youtube.ps1` now auto-detects stock `com.google.android.youtube`, stacks `MorpheApp/morphe-patches` (auto `--prerelease` for `> 21.35.448`), supports **`.apk`, `.apkm`, `.apks`, `.xapk`**, `-PullFromDevice`, and `-PushOnly` (for vivo/iQOO OriginOS).
+> **Auto-Watch Patcher:** Run `.\scripts\watch-and-patch.ps1 -Target phone` (or `-Once`) to automatically patch newly dropped `.apk/.apkm/.apks/.xapk` files in `F:\Dowload\YouTube\` without duplicates (SHA-256 state).  
 > **Fixed in `v0.3.1`:** Warm-app `ACTION_OPEN_SETTINGS` delivery is hooked via `MainActivity.onNewIntent()`, and the `Shell$HomeActivity` trampoline drop on YouTube Settings tap is fixed — both verified **PASS** live on MuMu (`0` crashes; see [`docs/USER_QA_REPORT.md`](docs/USER_QA_REPORT.md)).
 
 ## Architecture

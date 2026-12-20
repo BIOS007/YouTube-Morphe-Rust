@@ -1,61 +1,310 @@
 ﻿<#
 .SYNOPSIS
-    สคริปต์แพตช์ YouTube + YTForge แบบคำสั่งเดียว (รองรับ Windows PowerShell 5.1)
+    สคริปต์แพตช์ YouTube + YTForge แบบคำสั่งเดียว (รองรับ APK / APKM / APKS / XAPK บน PowerShell 5.1)
 .DESCRIPTION
-    ใช้ morphe-desktop-2.8.0-all.jar แพตช์ไฟล์ YouTube APK ด้วยไฟล์ patches-*.mpp ของ YTForge
-    พร้อมตัดไลบรารี ABI ที่ไม่ได้ใช้ (--striplibs) เพื่อลดขนาด APK อย่างเห็นได้ชัด
-    รองรับเป้าหมาย: phone (arm64-v8a), mumu (x86_64), universal (เก็บทุก ABI)
+    ใช้ morphe-desktop-2.8.0-all.jar แพตช์ไฟล์ YouTube (.apk, .apkm, .apks, .xapk) ด้วย patches-*.mpp ของ YTForge
+    - หากต้นทางเป็น YouTube ทางการ (com.google.android.youtube) สคริปต์จะจับคู่ MorpheApp/morphe-patches (GmsCore support)
+      ให้อัตโนมัติ และสลับไปใช้ --prerelease เมื่อเวอร์ชันใหม่กว่า 21.35.448 เพื่อป้องกันแอปเด้ง
+      (FATAL EXCEPTION: DG / PackageVerificationRslt: not allowed)
+    - หากต้นทางเป็น app.morphe.android.youtube (แพตช์ Morphe มาแล้ว) จะใส่เฉพาะ YTForge ซ้อนทับ
+    - ตัดไลบรารี ABI ที่ไม่ได้ใช้ด้วย --striplibs เพื่อลดขนาด APK อย่างเห็นได้ชัด
 .PARAMETER ApkPath
-    พาธไฟล์ YouTube APK ต้นทาง (ไม่ระบุจะตรวจหา F:\Dowload\YouTube\YouTube-21.35.448-patches-2.6.0.apk อัตโนมัติ)
+    พาธไฟล์ YouTube ต้นทาง (.apk, .apkm, .apks, .xapk) ไม่ระบุจะตรวจหาใน F:\Dowload\YouTube\ อัตโนมัติ
 .PARAMETER Target
     อุปกรณ์เป้าหมาย: "phone" (arm64-v8a), "mumu" (x86_64), หรือ "universal" (เก็บทุก ABI)
 .PARAMETER OutDir
     โฟลเดอร์ปลายทางสำหรับเก็บไฟล์ APK ที่แพตช์เสร็จ (ค่าเริ่มต้น: .\dist)
 .PARAMETER MppPath
     พาธไฟล์ patches-*.mpp (ไม่ระบุจะเลือกเวอร์ชันล่าสุดใน patches\build\libs\ โดยไม่เอา -javadoc/-sources)
+.PARAMETER MorpheSource
+    แหล่ง Morphe patches ทางการ (ค่าเริ่มต้น: https://github.com/MorpheApp/morphe-patches)
+.PARAMETER Prerelease
+    บังคับใช้ --prerelease ของ MorpheApp/morphe-patches (เช่น v2.7.0-dev.10 สำหรับ 21.51.370)
+.PARAMETER StableOnly
+    ไม่ fallback ไปใช้ --prerelease อัตโนมัติหากรุ่น stable แพตช์ไม่ผ่าน
+.PARAMETER PullFromDevice
+    ดึงไฟล์ YouTube ที่ติดตั้งอยู่บนมือถือ/MuMu ผ่าน ADB (รองรับ Split APK -> รวมเป็น .apks) มาใช้เป็นต้นทาง
 .PARAMETER Install
-    สั่งเชื่อมต่อ ADB และติดตั้ง APK อัตโนมัติหลังแพตช์เสร็จ
+    สั่งเชื่อมต่อ ADB และติดตั้ง APK อัตโนมัติหลังแพตช์เสร็จ (ไม่ใช้ร่วมกับ -PushOnly)
+.PARAMETER PushOnly
+    ส่งไฟล์ APK ไปไว้ที่ /sdcard/Download/ ผ่าน ADB แทนการติดตั้งตรง (แนะนำสำหรับ vivo / iQOO OriginOS)
 .PARAMETER DeviceSerial
     ระบุ Serial หรือ host:port ของอุปกรณ์ ADB (เช่น 127.0.0.1:16416 หรือ 10CEAU1XEX001B2)
 .PARAMETER MorpheJar
     พาธไฟล์ morphe-desktop-2.8.0-all.jar
+.PARAMETER KeepReport
+    เก็บไฟล์ JSON report จากการแพตช์ไว้ใน OutDir ด้วย
+.PARAMETER YtForgeOnly
+    (สำหรับนักพัฒนาเท่านั้น) บังคับแพตช์เฉพาะ YTForge บน com.google.android.youtube โดยไม่ใส่ Morphe/GmsCore
 .EXAMPLE
     .\scripts\patch-youtube.ps1 -Target phone
 .EXAMPLE
-    .\scripts\patch-youtube.ps1 -Target mumu -Install
+    .\scripts\patch-youtube.ps1 -ApkPath "F:\Dowload\YouTube\youtube-21.51.370.apkm" -Target phone -PushOnly
+.EXAMPLE
+    .\scripts\patch-youtube.ps1 -PullFromDevice -Target phone -PushOnly
 #>
 [CmdletBinding()]
 param(
+    [Alias("InputPath")]
     [string]$ApkPath = "",
     [ValidateSet("phone", "mumu", "universal")]
     [string]$Target = "phone",
     [string]$OutDir = "",
     [string]$MppPath = "",
+    [string]$MorpheSource = "https://github.com/MorpheApp/morphe-patches",
+    [switch]$Prerelease,
+    [switch]$StableOnly,
+    [switch]$PullFromDevice,
     [switch]$Install,
+    [switch]$PushOnly,
     [string]$DeviceSerial = "",
-    [string]$MorpheJar = "F:\Dowload\Project\Tools\Morphe\morphe-desktop-2.8.0-all.jar"
+    [string]$MorpheJar = "F:\Dowload\Project\Tools\Morphe\morphe-desktop-2.8.0-all.jar",
+    [switch]$KeepReport,
+    [switch]$YtForgeOnly
 )
 
 $ErrorActionPreference = "Stop"
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 
-# --- Resolve project paths ---
+$SupportedExts = @(".apk", ".apkm", ".apks", ".xapk")
 $Root = Split-Path -Parent $PSScriptRoot
-$DefaultApk = "F:\Dowload\YouTube\YouTube-21.35.448-patches-2.6.0.apk"
+$DefaultWatchDir = "F:\Dowload\YouTube"
+$DefaultApk = Join-Path $DefaultWatchDir "YouTube-21.35.448-patches-2.6.0.apk"
 $V020RefBytes = 233570304.0 # 222.75 MiB historical v0.2.0 universal baseline (reference only)
+$MaxStableMorpheVersion = [version]"21.35.448"
 
-if ([string]::IsNullOrWhiteSpace($ApkPath)) {
-    if (Test-Path -LiteralPath $DefaultApk) {
-        $ApkPath = $DefaultApk
-    } else {
-        throw "ไม่พบไฟล์ YouTube APK ที่ค่าเริ่มต้น: $DefaultApk กรุณาระบุ -ApkPath ด้วยตนเอง"
+function Resolve-JavaExe {
+    $cmd = Get-Command "java" -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    $fallback = "C:\Program Files\Eclipse Adoptium\jdk-21.0.13.10002-hotspot\bin\java.exe"
+    if (Test-Path -LiteralPath $fallback) { return $fallback }
+    throw "ไม่พบคำสั่ง java ใน PATH และไม่พบที่ $fallback กรุณาติดตั้ง Java 21"
+}
+
+function Resolve-AdbExe {
+    $cmd = Get-Command "adb" -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    $fallback = "C:\Android\Sdk\platform-tools\adb.exe"
+    if (Test-Path -LiteralPath $fallback) { return $fallback }
+    return $null
+}
+
+function Resolve-Aapt2Exe {
+    $cmd = Get-Command "aapt2" -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    $bt = "C:\Android\Sdk\build-tools"
+    if (Test-Path -LiteralPath $bt) {
+        $found = Get-ChildItem -LiteralPath $bt -Filter "aapt2.exe" -Recurse -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending | Select-Object -First 1
+        if ($found) { return $found.FullName }
+    }
+    return $null
+}
+
+function Parse-VersionSafe([string]$Raw) {
+    if ([string]::IsNullOrWhiteSpace($Raw)) { return $null }
+    if ($Raw -match '(\d+)\.(\d+)\.(\d+)') {
+        return [version]("$($Matches[1]).$($Matches[2]).$($Matches[3])")
+    }
+    return $null
+}
+
+function Get-InputPackageInfo([string]$Path, [string]$Aapt2Exe) {
+    $ext = [System.IO.Path]::GetExtension($Path).ToLowerInvariant()
+    $pkg = ""
+    $ver = ""
+    $isBundle = ($ext -in @(".apkm", ".apks", ".xapk"))
+
+    if (-not $isBundle -and $Aapt2Exe) {
+        $badging = & $Aapt2Exe dump badging $Path 2>$null
+        $pkgLine = $badging | Where-Object { $_ -match "^package:\s+" } | Select-Object -First 1
+        if ($pkgLine) {
+            if ($pkgLine -match "name='([^']+)'") { $pkg = $Matches[1] }
+            if ($pkgLine -match "versionName='([^']+)'") { $ver = $Matches[1] }
+        }
+    } elseif ($isBundle) {
+        $tempBase = $null
+        $zip = [System.IO.Compression.ZipFile]::OpenRead($Path)
+        try {
+            $infoEntry = $zip.Entries | Where-Object { $_.FullName -in @("info.json", "manifest.json") } | Select-Object -First 1
+            if ($infoEntry) {
+                $sr = New-Object System.IO.StreamReader($infoEntry.Open())
+                try {
+                    $json = $sr.ReadToEnd() | ConvertFrom-Json
+                    if ($json.pname) { $pkg = [string]$json.pname }
+                    elseif ($json.package_name) { $pkg = [string]$json.package_name }
+                    elseif ($json.packageName) { $pkg = [string]$json.packageName }
+                    if ($json.release_version) { $ver = [string]$json.release_version }
+                    elseif ($json.version_name) { $ver = [string]$json.version_name }
+                    elseif ($json.versionName) { $ver = [string]$json.versionName }
+                } finally {
+                    $sr.Dispose()
+                }
+            }
+            if (([string]::IsNullOrWhiteSpace($pkg) -or [string]::IsNullOrWhiteSpace($ver)) -and $Aapt2Exe) {
+                $baseEntry = $zip.Entries | Where-Object { $_.FullName -match '(^|/)base\.apk$' } | Select-Object -First 1
+                if ($baseEntry) {
+                    $tempBase = Join-Path $env:TEMP ("ytforge-base-" + [guid]::NewGuid().ToString("N") + ".apk")
+                    [System.IO.Compression.ZipFileExtensions]::ExtractToFile($baseEntry, $tempBase, $true)
+                    $badging = & $Aapt2Exe dump badging $tempBase 2>$null
+                    $pkgLine = $badging | Where-Object { $_ -match "^package:\s+" } | Select-Object -First 1
+                    if ($pkgLine) {
+                        if ([string]::IsNullOrWhiteSpace($pkg) -and $pkgLine -match "name='([^']+)'") { $pkg = $Matches[1] }
+                        if ([string]::IsNullOrWhiteSpace($ver) -and $pkgLine -match "versionName='([^']+)'") { $ver = $Matches[1] }
+                    }
+                }
+            }
+        } finally {
+            $zip.Dispose()
+            if ($tempBase -and (Test-Path -LiteralPath $tempBase)) {
+                Remove-Item -LiteralPath $tempBase -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+
+    if ([string]::IsNullOrWhiteSpace($ver)) {
+        $leaf = [System.IO.Path]::GetFileNameWithoutExtension($Path)
+        if ($leaf -match '(\d+\.\d+\.\d+)') { $ver = $Matches[1] }
+    }
+    if ([string]::IsNullOrWhiteSpace($pkg)) {
+        $leafLower = [System.IO.Path]::GetFileNameWithoutExtension($Path).ToLowerInvariant()
+        if ($leafLower -match 'morphe') { $pkg = "app.morphe.android.youtube" }
+        else { $pkg = "com.google.android.youtube" }
+    }
+
+    return [PSCustomObject]@{
+        PackageName = $pkg
+        VersionName = $ver
+        VersionObj  = (Parse-VersionSafe $ver)
+        IsBundle    = $isBundle
+        Extension   = $ext
     }
 }
-if (-not (Test-Path -LiteralPath $ApkPath)) {
-    throw "ไม่พบไฟล์ APK ที่ระบุ: $ApkPath"
-}
-$ApkItem = Get-Item -LiteralPath $ApkPath
-$ApkPath = $ApkItem.FullName
 
+function Resolve-DeviceSerial([string]$AdbExe, [string]$RequestedSerial, [string]$TargetMode) {
+    $connectTarget = ""
+    if (-not [string]::IsNullOrWhiteSpace($RequestedSerial) -and $RequestedSerial -match ':') {
+        $connectTarget = $RequestedSerial
+    } elseif ([string]::IsNullOrWhiteSpace($RequestedSerial) -and $TargetMode -eq "mumu") {
+        $connectTarget = "127.0.0.1:16416"
+    }
+    if ($connectTarget -ne "") {
+        & $AdbExe connect $connectTarget | Out-Host
+    }
+    if (-not [string]::IsNullOrWhiteSpace($RequestedSerial)) {
+        return $RequestedSerial
+    }
+    if ($connectTarget -ne "") {
+        return $connectTarget
+    }
+    return ""
+}
+
+function Pull-YouTubeFromDevice([string]$AdbExe, [string]$Serial, [string]$DestDir) {
+    $adbPrefix = @()
+    if (-not [string]::IsNullOrWhiteSpace($Serial)) { $adbPrefix += @("-s", $Serial) }
+
+    $verLine = (& $AdbExe @adbPrefix shell dumpsys package com.google.android.youtube 2>$null |
+        Select-String "versionName=" | Select-Object -First 1).Line
+    $ver = "unknown"
+    if ($verLine -match 'versionName=([^\s]+)') { $ver = $Matches[1] }
+
+    $instLine = (& $AdbExe @adbPrefix shell dumpsys package com.google.android.youtube 2>$null |
+        Select-String "installerPackageName=" | Select-Object -First 1).Line
+    if ($instLine -and $instLine -match 'morphe\.manager|revanced') {
+        Write-Host "  [คำเตือน] YouTube ในเครื่องมี installer=$instLine (อาจเป็นไฟล์ที่แพตช์ไปแล้ว ไม่ใช่ไฟล์ต้นฉบับจาก Play Store!)" -ForegroundColor Yellow
+    }
+
+    $pmLines = @(& $AdbExe @adbPrefix shell pm path com.google.android.youtube 2>$null |
+        ForEach-Object { ($_ -replace '^package:', '').Trim() } |
+        Where-Object { $_ -ne "" })
+    if ($pmLines.Count -eq 0) {
+        throw "ไม่พบ com.google.android.youtube บนอุปกรณ์ที่เชื่อมต่อ ADB"
+    }
+
+    $pullDir = Join-Path $DestDir "pulled"
+    New-Item -ItemType Directory -Force -Path $pullDir | Out-Null
+    $tmpDir = Join-Path $env:TEMP ("ytforge-pull-" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
+
+    try {
+        $pulledFiles = @()
+        foreach ($remote in $pmLines) {
+            $name = Split-Path -Leaf $remote
+            $local = Join-Path $tmpDir $name
+            Write-Host "  adb pull $remote -> $name"
+            & $AdbExe @adbPrefix pull $remote $local | Out-Host
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $local)) {
+                throw "ดึงไฟล์ไม่สำเร็จ: $remote"
+            }
+            $pulledFiles += $local
+        }
+
+        if ($pulledFiles.Count -eq 1) {
+            $outPath = Join-Path $pullDir "com.google.android.youtube-$ver-pulled.apk"
+            Move-Item -LiteralPath $pulledFiles[0] -Destination $outPath -Force
+            return $outPath
+        } else {
+            $outPath = Join-Path $pullDir "com.google.android.youtube-$ver-pulled.apks"
+            if (Test-Path -LiteralPath $outPath) { Remove-Item -LiteralPath $outPath -Force }
+            $zip = [System.IO.Compression.ZipFile]::Open($outPath, "Create")
+            try {
+                foreach ($pf in $pulledFiles) {
+                    $entryName = Split-Path -Leaf $pf
+                    [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                        $zip, $pf, $entryName, [System.IO.Compression.CompressionLevel]::NoCompression
+                    ) | Out-Null
+                }
+                $info = $zip.CreateEntry("info.json")
+                $sw = New-Object System.IO.StreamWriter($info.Open())
+                try {
+                    $sw.Write('{"pname":"com.google.android.youtube","release_version":"' + $ver + '"}')
+                } finally {
+                    $sw.Dispose()
+                }
+            } finally {
+                $zip.Dispose()
+            }
+            return $outPath
+        }
+    } finally {
+        if (Test-Path -LiteralPath $tmpDir) {
+            Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+function Invoke-MorphePatch {
+    param(
+        [string]$JavaExe,
+        [string]$MorpheJar,
+        [string]$InputFile,
+        [string]$OutputFile,
+        [string]$YtForgeMpp,
+        [string]$StripAbi,
+        [bool]$StackMorphe,
+        [string]$MorpheSrc,
+        [bool]$UsePrerelease,
+        [string]$ReportFile
+    )
+    $argsList = @("-jar", $MorpheJar, "patch", "-f")
+    if ($StackMorphe) {
+        $argsList += @("-p", $MorpheSrc)
+        if ($UsePrerelease) {
+            $argsList += "--prerelease"
+        }
+    }
+    $argsList += @("-p", $YtForgeMpp)
+    if ($StripAbi -ne "") {
+        $argsList += @("--striplibs", $StripAbi)
+    }
+    $argsList += @("-r", $ReportFile, "-o", $OutputFile, $InputFile)
+
+    & $JavaExe @argsList | Out-Host
+    return [int]$LASTEXITCODE
+}
+
+# --- Resolve Output Directory ---
 if ([string]::IsNullOrWhiteSpace($OutDir)) {
     $OutDir = Join-Path $Root "dist"
 }
@@ -66,6 +315,49 @@ $OutDir = (Get-Item -LiteralPath $OutDir).FullName
 
 if (-not (Test-Path -LiteralPath $MorpheJar)) {
     throw "ไม่พบ morphe-desktop JAR ที่: $MorpheJar (ระบุใหม่ได้ผ่าน -MorpheJar)"
+}
+
+$JavaExe = Resolve-JavaExe
+$Aapt2Exe = Resolve-Aapt2Exe
+$AdbExe = Resolve-AdbExe
+
+# --- Resolve Input File (-PullFromDevice / -ApkPath / auto-detect) ---
+if ($PullFromDevice) {
+    if (-not $AdbExe) {
+        throw "ไม่พบคำสั่ง adb สำหรับ -PullFromDevice"
+    }
+    $pullSerial = Resolve-DeviceSerial -AdbExe $AdbExe -RequestedSerial $DeviceSerial -TargetMode $Target
+    Write-Host "==> กำลังดึง YouTube จากอุปกรณ์ผ่าน ADB..." -ForegroundColor Cyan
+    $ApkPath = Pull-YouTubeFromDevice -AdbExe $AdbExe -Serial $pullSerial -DestDir $OutDir
+} elseif ([string]::IsNullOrWhiteSpace($ApkPath)) {
+    if (Test-Path -LiteralPath $DefaultApk) {
+        $ApkPath = $DefaultApk
+    } elseif (Test-Path -LiteralPath $DefaultWatchDir) {
+        $auto = Get-ChildItem -LiteralPath $DefaultWatchDir -File |
+            Where-Object {
+                ($SupportedExts -contains $_.Extension.ToLowerInvariant()) -and
+                ($_.Name -match '(?i)youtube') -and
+                ($_.Name -notmatch '(?i)ytforge')
+            } |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        if ($auto) {
+            $ApkPath = $auto.FullName
+        } else {
+            throw "ไม่พบไฟล์ YouTube (.apk/.apkm/.apks/.xapk) ใน $DefaultWatchDir กรุณาระบุ -ApkPath หรือ -PullFromDevice"
+        }
+    } else {
+        throw "ไม่พบไฟล์ YouTube ที่ค่าเริ่มต้น: $DefaultApk กรุณาระบุ -ApkPath ด้วยตนเอง"
+    }
+}
+
+if (-not (Test-Path -LiteralPath $ApkPath)) {
+    throw "ไม่พบไฟล์ต้นทางที่ระบุ: $ApkPath"
+}
+$ApkItem = Get-Item -LiteralPath $ApkPath
+$ApkPath = $ApkItem.FullName
+$InputExt = $ApkItem.Extension.ToLowerInvariant()
+if ($SupportedExts -notcontains $InputExt) {
+    throw "นามสกุลไฟล์ไม่รองรับ: $InputExt (รองรับ .apk, .apkm, .apks, .xapk)"
 }
 
 # --- Pick latest patches-*.mpp (exclude javadoc and sources) ---
@@ -95,61 +387,63 @@ if (-not (Test-Path -LiteralPath $MppPath)) {
 }
 $MppItem = Get-Item -LiteralPath $MppPath
 $MppPath = $MppItem.FullName
-
 $MppVersion = "custom"
 if ($MppItem.BaseName -match '^patches-(.+)$') {
     $MppVersion = $Matches[1]
 }
 
-# --- Locate Java ---
-$JavaCmd = Get-Command "java" -ErrorAction SilentlyContinue
-if ($JavaCmd) {
-    $JavaExe = $JavaCmd.Source
-} else {
-    $FallbackJava = "C:\Program Files\Eclipse Adoptium\jdk-21.0.13.10002-hotspot\bin\java.exe"
-    if (Test-Path -LiteralPath $FallbackJava) {
-        $JavaExe = $FallbackJava
-    } else {
-        throw "ไม่พบคำสั่ง java ใน PATH และไม่พบที่ $FallbackJava กรุณาติดตั้ง Java 21"
-    }
-}
+# --- Inspect input package & decide whether to stack MorpheApp/morphe-patches ---
+$PkgInfo = Get-InputPackageInfo -Path $ApkPath -Aapt2Exe $Aapt2Exe
+$IsStockYouTube = ($PkgInfo.PackageName -eq "com.google.android.youtube")
+$StackMorphe = $false
+$UsePrerelease = [bool]$Prerelease
 
-# --- Locate ADB (only needed if -Install is requested) ---
-function Resolve-AdbExe {
-    $cmd = Get-Command "adb" -ErrorAction SilentlyContinue
-    if ($cmd) { return $cmd.Source }
-    $fallback = "C:\Android\Sdk\platform-tools\adb.exe"
-    if (Test-Path -LiteralPath $fallback) { return $fallback }
-    return $null
+if ($IsStockYouTube -and -not $YtForgeOnly) {
+    $StackMorphe = $true
+    if (-not $UsePrerelease -and $PkgInfo.VersionObj -and ($PkgInfo.VersionObj -gt $MaxStableMorpheVersion) -and -not $StableOnly) {
+        $UsePrerelease = $true
+    }
+} elseif ($IsStockYouTube -and $YtForgeOnly) {
+    Write-Host "  [คำเตือนร้ายแรง] กำลังรัน -YtForgeOnly บน com.google.android.youtube โดยไม่มี GmsCore support!" -ForegroundColor Red
+    Write-Host "                   แอปจะเด้งด้วย FATAL EXCEPTION: DG / PackageVerificationRslt: not allowed บนเครื่องจริง!" -ForegroundColor Red
 }
 
 # --- Map Target -> ABI ---
 $StripAbi = ""
 $AbiLabel = "universal"
 switch ($Target) {
-    "phone" {
-        $StripAbi = "arm64-v8a"
-        $AbiLabel = "arm64-v8a"
-    }
-    "mumu" {
-        $StripAbi = "x86_64"
-        $AbiLabel = "x86_64"
-    }
-    "universal" {
-        $StripAbi = ""
-        $AbiLabel = "universal"
-    }
+    "phone"     { $StripAbi = "arm64-v8a"; $AbiLabel = "arm64-v8a" }
+    "mumu"      { $StripAbi = "x86_64";    $AbiLabel = "x86_64" }
+    "universal" { $StripAbi = "";          $AbiLabel = "universal" }
 }
 
-# Clean output filename
-$BaseStem = $ApkItem.BaseName -replace '-patches-[0-9.]+$', ''
-$OutApkName = "$BaseStem-ytforge-$MppVersion-$AbiLabel.apk"
+$VerLabel = if (-not [string]::IsNullOrWhiteSpace($PkgInfo.VersionName)) { $PkgInfo.VersionName } else { "custom" }
+$MorpheTag = ""
+if ($StackMorphe) {
+    $MorpheTag = if ($UsePrerelease) { "-morphe-dev" } else { "-morphe" }
+}
+$OutApkName = "YouTube-$VerLabel$MorpheTag-ytforge-$MppVersion-$AbiLabel.apk"
 $OutApk = Join-Path $OutDir $OutApkName
+$ReportPath = if ($KeepReport) {
+    Join-Path $OutDir ("YouTube-$VerLabel$MorpheTag-ytforge-$MppVersion-$AbiLabel.report.json")
+} else {
+    Join-Path $env:TEMP ("ytforge-report-" + [guid]::NewGuid().ToString("N") + ".json")
+}
 
 Write-Host "==========================================================" -ForegroundColor DarkCyan
 Write-Host "  YTForge Patcher (v$MppVersion) | เป้าหมาย: $Target ($AbiLabel)" -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor DarkCyan
-Write-Host "  APK ต้นทาง : $ApkPath"
+Write-Host "  ไฟล์ต้นทาง : $ApkPath ($($PkgInfo.Extension))"
+Write-Host "  แพ็กเกจ    : $($PkgInfo.PackageName) v$VerLabel"
+if ($PkgInfo.IsBundle) {
+    Write-Host "  Bundle     : ตรวจพบ Split Bundle ($($PkgInfo.Extension)) -> morphe-desktop จะรวมเป็น APK อัตโนมัติ" -ForegroundColor Cyan
+}
+if ($StackMorphe) {
+    $modeLabel = if ($UsePrerelease) { "pre-release (--prerelease)" } else { "stable" }
+    Write-Host "  ชุดแพตช์   : MorpheApp/morphe-patches ($modeLabel) + YTForge v$MppVersion" -ForegroundColor Green
+} else {
+    Write-Host "  ชุดแพตช์   : YTForge v$MppVersion (ซ้อนทับ $($PkgInfo.PackageName))" -ForegroundColor Green
+}
 Write-Host "  ไฟล์ .mpp  : $MppPath"
 Write-Host "  ไฟล์ปลายทาง: $OutApk"
 if ($StripAbi -ne "") {
@@ -157,38 +451,61 @@ if ($StripAbi -ne "") {
 } else {
     Write-Host "  ตัด ABI    : ไม่ตัด (Universal - เก็บทุก ABI)"
 }
-if ($ApkItem.Name -match '21\.51\.370') {
-    Write-Host ""
-    Write-Host "  [หมายเหตุ] Official MorpheApp/morphe-patches v2.6.0 รองรับสูงสุด 21.35.448" -ForegroundColor Yellow
-    Write-Host "             แต่ YTForge Rust Loader เดี่ยวๆ แพตช์ได้ทั้ง 21.51.370 และ 21.35.448" -ForegroundColor Yellow
-}
 Write-Host ""
 
-# --- Build morphe-desktop arguments ---
-$MorpheArgs = @(
-    "-jar", $MorpheJar,
-    "patch",
-    "-f",
-    "-p", $MppPath,
-    "-o", $OutApk
-)
-if ($StripAbi -ne "") {
-    $MorpheArgs += @("--striplibs", $StripAbi)
-}
-$MorpheArgs += $ApkPath
-
 Write-Host "==> กำลังรัน morphe-desktop patch..." -ForegroundColor Cyan
-& $JavaExe @MorpheArgs
-$PatchExit = $LASTEXITCODE
+$PatchExit = Invoke-MorphePatch -JavaExe $JavaExe -MorpheJar $MorpheJar -InputFile $ApkPath `
+    -OutputFile $OutApk -YtForgeMpp $MppPath -StripAbi $StripAbi `
+    -StackMorphe $StackMorphe -MorpheSrc $MorpheSource -UsePrerelease $UsePrerelease -ReportFile $ReportPath
+
+# Auto-fallback from stable -> prerelease once if stock YouTube failed
+if ($PatchExit -ne 0 -and $StackMorphe -and -not $UsePrerelease -and -not $StableOnly) {
+    Write-Host ""
+    Write-Host "  [แจ้งเตือน] Morphe stable แพตช์ v$VerLabel ไม่ผ่าน -> กำลังลองใหม่อีกครั้งด้วย --prerelease..." -ForegroundColor Yellow
+    $UsePrerelease = $true
+    $MorpheTag = "-morphe-dev"
+    $OutApkName = "YouTube-$VerLabel$MorpheTag-ytforge-$MppVersion-$AbiLabel.apk"
+    $OutApk = Join-Path $OutDir $OutApkName
+    if ($KeepReport) {
+        $ReportPath = Join-Path $OutDir ("YouTube-$VerLabel$MorpheTag-ytforge-$MppVersion-$AbiLabel.report.json")
+    }
+    $PatchExit = Invoke-MorphePatch -JavaExe $JavaExe -MorpheJar $MorpheJar -InputFile $ApkPath `
+        -OutputFile $OutApk -YtForgeMpp $MppPath -StripAbi $StripAbi `
+        -StackMorphe $true -MorpheSrc $MorpheSource -UsePrerelease $true -ReportFile $ReportPath
+}
+
 if ($PatchExit -ne 0) {
-    throw "morphe-desktop patch ล้มเหลว (exit code: $PatchExit)"
+    throw "morphe-desktop patch ล้มเหลว (exit code: $PatchExit) ดู report ได้ที่: $ReportPath"
 }
 if (-not (Test-Path -LiteralPath $OutApk)) {
     throw "ไม่พบไฟล์ผลลัพธ์หลังแพตช์เสร็จ: $OutApk"
 }
 
-# --- Compare sizes BEFORE vs AFTER ---
+# --- Verify JSON Report (Safety Gate against missing GmsCore support) ---
+if (Test-Path -LiteralPath $ReportPath) {
+    $Report = Get-Content -LiteralPath $ReportPath -Raw | ConvertFrom-Json
+    $Applied = @($Report.appliedPatches)
+    $Failed = @($Report.failedPatches)
+    Write-Host ""
+    Write-Host "  ผลรายงานแพตช์: success=$($Report.success) | applied=$($Applied.Count) | failed=$($Failed.Count)" -ForegroundColor Cyan
+
+    if (-not $Report.success -or $Failed.Count -gt 0) {
+        throw "มีแพตช์ที่ล้มเหลว ($($Failed.Count) รายการ) กรุณาตรวจสอบไฟล์รายงาน: $ReportPath"
+    }
+    if ($Applied -notcontains "YTForge Rust Loader") {
+        throw "ไม่พบ 'YTForge Rust Loader' ในรายการแพตช์ที่ทำงาน! ดูรายงาน: $ReportPath"
+    }
+    if ($StackMorphe -and ($Applied -notcontains "GmsCore support")) {
+        throw "ความปลอดภัย: ไม่พบ 'GmsCore support' สำหรับ com.google.android.youtube — ยกเลิกเพื่อป้องกันแอปเด้ง (FATAL EXCEPTION: DG)"
+    }
+    if (-not $KeepReport) {
+        Remove-Item -LiteralPath $ReportPath -Force -ErrorAction SilentlyContinue
+    }
+}
+
+# --- Compare sizes BEFORE vs AFTER + SHA-256 ---
 $OutItem = Get-Item -LiteralPath $OutApk
+$OutSha256 = (Get-FileHash -LiteralPath $OutApk -Algorithm SHA256).Hash.ToLowerInvariant()
 $BeforeBytes = [double]$ApkItem.Length
 $AfterBytes = [double]$OutItem.Length
 $BeforeMiB = [math]::Round($BeforeBytes / 1MB, 2)
@@ -196,20 +513,16 @@ $AfterMiB = [math]::Round($AfterBytes / 1MB, 2)
 $SavedBytes = $BeforeBytes - $AfterBytes
 $SavedMiB = [math]::Round($SavedBytes / 1MB, 2)
 $SavedPct = if ($BeforeBytes -gt 0) { [math]::Round(($SavedBytes / $BeforeBytes) * 100.0, 2) } else { 0.0 }
-
 $RefSavedPct = [math]::Round((($V020RefBytes - $AfterBytes) / $V020RefBytes) * 100.0, 2)
 
 # --- Inspect lib/ ABIs inside output APK ---
-Add-Type -AssemblyName System.IO.Compression.FileSystem
 $AbiStats = @{}
 $Zip = [System.IO.Compression.ZipFile]::OpenRead($OutApk)
 try {
     foreach ($Entry in $Zip.Entries) {
         if ($Entry.FullName -match '^lib/([^/]+)/') {
             $abi = $Matches[1]
-            if (-not $AbiStats.ContainsKey($abi)) {
-                $AbiStats[$abi] = [int64]0
-            }
+            if (-not $AbiStats.ContainsKey($abi)) { $AbiStats[$abi] = [int64]0 }
             $AbiStats[$abi] += $Entry.Length
         }
     }
@@ -221,6 +534,8 @@ Write-Host ""
 Write-Host "==========================================================" -ForegroundColor Green
 Write-Host "  แพตช์เสร็จเรียบร้อย! สรุปขนาดไฟล์ APK" -ForegroundColor Green
 Write-Host "==========================================================" -ForegroundColor Green
+Write-Host ("  ไฟล์เอาต์พุต       : {0}" -f $OutApk)
+Write-Host ("  SHA-256            : {0}" -f $OutSha256)
 Write-Host ("  ก่อนแพตช์ (Input) : {0,10:N2} MiB ({1:N0} bytes)" -f $BeforeMiB, $ApkItem.Length)
 Write-Host ("  หลังแพตช์ (Output): {0,10:N2} MiB ({1:N0} bytes)" -f $AfterMiB, $OutItem.Length)
 if ($SavedBytes -ge 0) {
@@ -241,51 +556,32 @@ if ($AbiStats.Count -eq 0) {
     }
 }
 
-# --- Optional ADB install ---
-if ($Install) {
+# --- Optional ADB PushOnly (OriginOS) or Install ---
+if ($PushOnly -or $Install) {
     Write-Host ""
-    Write-Host "==> กำลังเชื่อมต่อ ADB และติดตั้ง..." -ForegroundColor Cyan
-    $AdbExe = Resolve-AdbExe
     if (-not $AdbExe) {
         Write-Host "  [เตือน] ไม่พบคำสั่ง adb ใน PATH หรือ C:\Android\Sdk\platform-tools\adb.exe" -ForegroundColor Yellow
-        Write-Host "          กรุณาคัดลอกไฟล์ $OutApk ไปติดตั้งด้วยตนเอง" -ForegroundColor Yellow
     } else {
-        $ConnectTarget = ""
-        if (-not [string]::IsNullOrWhiteSpace($DeviceSerial) -and $DeviceSerial -match ':') {
-            $ConnectTarget = $DeviceSerial
-        } elseif ([string]::IsNullOrWhiteSpace($DeviceSerial) -and $Target -eq "mumu") {
-            $ConnectTarget = "127.0.0.1:16416"
-        }
+        $SerialToUse = Resolve-DeviceSerial -AdbExe $AdbExe -RequestedSerial $DeviceSerial -TargetMode $Target
+        $AdbPrefix = @()
+        if (-not [string]::IsNullOrWhiteSpace($SerialToUse)) { $AdbPrefix += @("-s", $SerialToUse) }
 
-        if ($ConnectTarget -ne "") {
-            Write-Host "  adb connect $ConnectTarget"
-            & $AdbExe connect $ConnectTarget
-        }
-
-        $SerialToUse = $DeviceSerial
-        if ([string]::IsNullOrWhiteSpace($SerialToUse) -and $ConnectTarget -ne "") {
-            $SerialToUse = $ConnectTarget
-        }
-
-        $AdbInstallArgs = @()
-        if (-not [string]::IsNullOrWhiteSpace($SerialToUse)) {
-            $AdbInstallArgs += @("-s", $SerialToUse)
-        }
-        $AdbInstallArgs += @("install", "-r", $OutApk)
-
-        Write-Host ("  รัน: adb " + ($AdbInstallArgs -join " "))
-        & $AdbExe @AdbInstallArgs
-        if ($LASTEXITCODE -ne 0) {
-            Write-Host ""
-            Write-Host "  [เตือน] adb install ไม่สำเร็จ (บน vivo OriginOS อาจบล็อกการติดตั้งผ่าน ADB โดยตรง)" -ForegroundColor Yellow
-            $PushArgs = @()
-            if (-not [string]::IsNullOrWhiteSpace($SerialToUse)) {
-                $PushArgs += @("-s", $SerialToUse)
+        if ($PushOnly) {
+            Write-Host "==> กำลังส่งไฟล์เข้า /sdcard/Download/$OutApkName ..." -ForegroundColor Cyan
+            & $AdbExe @AdbPrefix push $OutApk "/sdcard/Download/$OutApkName"
+            if ($LASTEXITCODE -eq 0) {
+                Write-Host "  ส่งไฟล์สำเร็จ! เปิดแอปจัดการไฟล์ -> Download -> แตะติดตั้งได้เลย" -ForegroundColor Green
+            } else {
+                Write-Host "  [เตือน] adb push ไม่สำเร็จ (exit code: $LASTEXITCODE)" -ForegroundColor Yellow
             }
-            $PushArgs += @("push", $OutApk, "/sdcard/Download/$OutApkName")
-            Write-Host ("  ลองรันคำสั่งนี้แทนเพื่อกดติดตั้งจากแอปจัดการไฟล์: adb " + ($PushArgs -join " ")) -ForegroundColor Cyan
         } else {
-            Write-Host "  ติดตั้งสำเร็จแล้ว!" -ForegroundColor Green
+            Write-Host "==> กำลังเชื่อมต่อ ADB และติดตั้ง..." -ForegroundColor Cyan
+            & $AdbExe @AdbPrefix install -r $OutApk
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "  [เตือน] adb install ไม่สำเร็จ (บน vivo/iQOO OriginOS อาจบล็อกติดตั้งตรง ลองใช้ -PushOnly แทน)" -ForegroundColor Yellow
+            } else {
+                Write-Host "  ติดตั้งสำเร็จแล้ว!" -ForegroundColor Green
+            }
         }
     }
 }
@@ -296,28 +592,21 @@ Write-Host "==========================================================" -Foregro
 Write-Host "  ขั้นตอนถัดไป" -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor DarkCyan
 if ($Target -eq "phone") {
-    Write-Host "  1. ส่งไฟล์ไปมือถือ:"
+    Write-Host "  1. ส่งไฟล์ไปมือถือ (vivo/iQOO OriginOS แนะนำ push แทน install ตรง):"
     Write-Host "     adb push `"$OutApk`" /sdcard/Download/$OutApkName"
-    Write-Host "  2. หมายเหตุ OriginOS (vivo V2352A): แนะนำให้ push ไปไว้ที่ /sdcard/Download/" -ForegroundColor Yellow
-    Write-Host "     แล้วเปิดแอปจัดการไฟล์แตะไฟล์ APK เพื่อติดตั้งเอง (จะไม่ติดบล็อกติดตั้งผ่าน ADB)" -ForegroundColor Yellow
-    Write-Host "  3. หากใช้แพ็กเกจ app.morphe.android.youtube อย่าลืมติดตั้ง GmsCore หรือ MicroG RE 7.6.2"
-    Write-Host "     ให้ตรงชุดเพื่อล็อกอินบัญชี Google"
+    Write-Host "  2. หมายเหตุสำคัญ: หากในเครื่องเคยมี app.morphe.android.youtube จากแหล่งอื่น (ลายเซ็นคนละชุด)" -ForegroundColor Yellow
+    Write-Host "     ให้ถอนตัวเก่าออก 1 ครั้งก่อนแตะติดตั้งไฟล์ใหม่นี้" -ForegroundColor Yellow
+    Write-Host "  3. อย่าลืมมี GmsCore (app.revanced.android.gms) หรือ MicroG RE 7.6.2 ในเครื่องเพื่อล็อกอิน"
     $NextNum = 4
 } elseif ($Target -eq "mumu") {
-    Write-Host "  1. ติดตั้งลง MuMu Player (หรือใช้ลากไฟล์วางในหน้าต่าง MuMu ได้เลย):"
+    Write-Host "  1. ติดตั้งลง MuMu Player:"
     Write-Host "     adb connect 127.0.0.1:16416"
     Write-Host "     adb -s 127.0.0.1:16416 install -r `"$OutApk`""
     $NextNum = 2
 } else {
-    Write-Host "  1. ไฟล์นี้เป็นแบบ Universal (เก็บทุก ABI จึงมีขนาดใหญ่กว่าปกติ)"
-    Write-Host "     ใช้งานประจำแนะนำเลือก -Target phone (มือถือ) หรือ -Target mumu (MuMu) จะเล็กกว่ามาก"
+    Write-Host "  1. ไฟล์นี้เป็นแบบ Universal (ใหญ่กว่าปกติ) แนะนำใช้ -Target phone หรือ -Target mumu สำหรับใช้งานจริง"
     $NextNum = 2
 }
-Write-Host "  $NextNum. เปิดใช้งาน YTForge ได้ 2 ทาง:"
-Write-Host "     - กดค้างที่ไอคอนแอป YouTube แล้วแตะทางลัด YTForge"
-Write-Host "     - หรือเข้า YouTube -> การตั้งค่า (Settings) -> YTForge Settings & Plugins"
-Write-Host "  $($NextNum + 1). ค่าเริ่มต้น v0.3.0 ปิดปุ่มลอยไว้ไม่ให้บังปกคลิป และเปิด Simple Mode (ไร้ศัพท์เทคนิค)"
-Write-Host "     ถ้าจะใช้ปลั๊กอิน JS/WASM หรือ Inspector ให้เปิดสวิตช์ 'โหมดนักพัฒนา' ได้ในหน้าตั้งค่า"
-Write-Host ""
+Write-Host "  $NextNum. เปิด YTForge ได้จากทางลัดแอป (กดค้างไอคอน) หรือ Settings -> YTForge Settings & Plugins"
 Write-Host "  คู่มือภาษาไทยฉบับเต็ม: docs\PATCH_GUIDE_TH.md" -ForegroundColor Cyan
 Write-Host ""

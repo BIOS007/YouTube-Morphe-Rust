@@ -14,12 +14,15 @@ patches/src/main/resources/extensions/
 # Output artifacts & APKs
 *.apk
 *.apkm
+*.apks
 *.xapk
 *.mpp
 *.keystore
 *.jks
 dist/
 out/
+.ytforge-watch-state.json
+*-report.json
 
 # Local secrets & IDE
 .idea/

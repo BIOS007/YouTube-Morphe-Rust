@@ -32,11 +32,12 @@
 
 ---
 
-## 2. เวอร์ชัน YouTube ที่รองรับ
+## 2. เวอร์ชัน YouTube และนามสกุลไฟล์ที่รองรับ
 
-- ชุดแพตช์ทางการ **`MorpheApp/morphe-patches v2.6.0`** รองรับ YouTube สูงสุดที่ **`21.35.448`** *(หากนำไปรันกับ `21.51.370` จะติด error ที่ `SearchResultsListBottomPaddingFingerprint`)*
-- ตัวแพตช์ **`YTForge Rust Loader`** เองแพตช์ได้สะอาดทั้ง **`21.51.370`** และ **`app.morphe.android.youtube` `21.35.448`**
-- **คำแนะนำ**: ใช้ไฟล์ฐาน `F:\Dowload\YouTube\YouTube-21.35.448-patches-2.6.0.apk` เพื่อให้ใช้งานร่วมกับ Morphe ได้ครบถ้วน
+- ชุดแพตช์ทางการ **`MorpheApp/morphe-patches` รุ่น stable (`v2.6.0`)** รองรับสูงสุดที่ **`21.35.448`**
+- ชุดแพตช์ **`MorpheApp/morphe-patches` รุ่น pre-release (`v2.7.0-dev.10`, `--prerelease`)** แพตช์ **`21.51.370`** คู่กับ `YTForge v0.3.1` ผ่านสะอาด (`145` patches, `0` failed, ทดสอบสดบน MuMu `init=17 ms` และ `libytforge.so v0.3.1` โหลดได้ `11 ms` บน `iQOO Z9 Turbo` Android `16`)
+- **นามสกุลไฟล์ต้นทางที่รองรับ:** **`.apk`**, **`.apkm`**, **`.apks`**, และ **`.xapk`** *(ตัว `morphe-desktop-2.8.0-all.jar` มี `SplitArchive` รวม split bundle เป็น APK อัตโนมัติ)*
+- **คำเตือนสำคัญ (เจอจริงบน `iQOO Z9 Turbo`):** **ห้ามแพตช์ `YTForge` เดี่ยวๆ บน `com.google.android.youtube` โดยไม่รวม `MorpheApp/morphe-patches` / `GmsCore support`** เพราะ Google Play Services จะบล็อกลายเซ็นที่เซ็นใหม่และปิดแอปทันทีด้วย `FATAL EXCEPTION: DG` (`PackageVerificationRslt: not allowed`) — สคริปต์ `patch-youtube.ps1` รุ่นใหม่มีตัวล็อกความปลอดภัยตรวจ `GmsCore support` และจับคู่ `Morphe` ให้อัตโนมัติแล้ว!
 
 ---
 
@@ -61,6 +62,26 @@
 - **แพตช์แล้วสั่งติดตั้งเข้า MuMu อัตโนมัติ**:
   ```powershell
   .\scripts\patch-youtube.ps1 -Target mumu -Install
+  ```
+- **รองรับไฟล์ `.apkm` / `.apks` / `.xapk` + ส่งเข้ามือถือ OriginOS อัตโนมัติ**:
+  ```powershell
+  .\scripts\patch-youtube.ps1 -ApkPath "F:\Dowload\YouTube\youtube-21.51.370.apkm" -Target phone -PushOnly
+  ```
+- **ดึง YouTube ที่ติดตั้งในมือถือผ่าน ADB มาแพตช์แล้วส่งกลับ**:
+  ```powershell
+  .\scripts\patch-youtube.ps1 -PullFromDevice -Target phone -PushOnly
+  ```
+- **เฝ้าโฟลเดอร์และแพตช์อัตโนมัติเมื่อวางไฟล์ใหม่ (`watch-and-patch.ps1`)**:
+  ```powershell
+  # ตรวจ 1 รอบแล้วจบ (เหมาะกับคลิกเดียวหรือ Task Scheduler)
+  .\scripts\watch-and-patch.ps1 -Target phone -Once
+
+  # เฝ้าต่อเนื่องทุก 15 วิ + ส่งเข้ามือถือผ่าน /sdcard/Download/
+  .\scripts\watch-and-patch.ps1 -Target phone -PushToPhone
+  ```
+- **ตั้งเวลาอัตโนมัติบน Windows Task Scheduler (รันทุกวันตอนเปิดคอม / วันละครั้ง)**:
+  ```powershell
+  schtasks /Create /TN "YTForge Auto-Patch" /SC DAILY /ST 09:00 /TR "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"F:\Dowload\Project\YouTube Morphe Rust\scripts\watch-and-patch.ps1\" -Target phone -Once"
   ```
 - **ระบุไฟล์ APK หรือ Serial เอง**:
   ```powershell
@@ -95,7 +116,9 @@ adb push ".\dist\<ชื่อไฟล์ที่สคริปต์สร�
 1. คัดลอกไฟล์ **`patches-0.3.1.mpp`** ที่ดาวน์โหลดจาก GitHub Releases (หรือที่บิลด์เองจากคอม) ไปไว้ในมือถือ (เช่น `/sdcard/Download/`)
    - **ระวังอย่าเลือกผิดไฟล์**: ห้ามใช้ `patches-0.3.1-javadoc.mpp` หรือ `patches-0.3.1-sources.mpp` ให้ใช้ไฟล์ **`patches-0.3.1.mpp`** เท่านั้น
 2. เปิดแอป **Morphe Manager** → ไปที่เมนู **Patches / แหล่งแพตช์ (Patch Sources)** → เลือกเพิ่มแบบ **ไฟล์ในเครื่อง (Local)** → เลือก `patches-0.3.1.mpp`
-3. เลือกแอปฐาน **YouTube `21.35.448`** (ไฟล์ APK หรือแพ็กเกจ `app.morphe.android.youtube`)
+3. เลือกแอปฐาน **YouTube `21.35.448`** (รุ่นนิ่งสุด) หรือ **`21.51.370`** (ต้องเปิด **pre-release** ของ `MorpheApp/morphe-patches`!) — หรือใช้ไฟล์ `.apkm`/`.apks`/`.xapk`
+   - **คำเตือนสำคัญ:** ต้องเลือก **2 แหล่งแพตช์พร้อมกัน** คือ **`MorpheApp/morphe-patches` (มี `GmsCore support`)** + **`YTForge Rust Loader Patches 0.3.1`** **ห้ามติ๊ก `YTForge` เดี่ยวๆ แหล่งเดียว** บน `com.google.android.youtube` มิฉะนั้นแอปจะเด้งปิดด้วย `FATAL EXCEPTION: DG / PackageVerificationRslt: not allowed`!
+   - หากในเครื่องมี `app.morphe.android.youtube` ที่เซ็นด้วยคีย์อื่น (เช่นจาก `com.revanced.net.revancedmanager`) ให้ถอนตัวเก่าออก 1 ครั้งก่อนติดตั้งตัวใหม่
 4. ตรวจสอบรายการแพตช์ของ YTForge:
    - **`YTForge Rust Loader`**: เปิดไว้เป็นค่าเริ่มต้น (`default = true`)
    - **`YTForge Safe Clone`**: ปิดไว้เป็นค่าเริ่มต้น (`default = false`) — เปิดเฉพาะกรณีอยากโคลนติดตั้งคู่กับ YouTube ทางการ
