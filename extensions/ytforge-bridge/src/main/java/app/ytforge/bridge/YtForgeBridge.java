@@ -8,6 +8,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 
 import java.io.File;
@@ -30,10 +31,16 @@ public final class YtForgeBridge {
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
+    private static final long OPEN_DELAY_MS = 350L;
+    private static final long PENDING_TTL_MS = 10_000L;
+    private static final Runnable CONSUME_PENDING = YtForgeBridge::consumePendingScreen;
     private static volatile boolean initialized = false;
     private static volatile boolean nativeReady = false;
+    private static volatile String pendingScreen = null;
+    private static volatile long pendingAtMs = 0L;
     private static volatile String effectiveLang = normalizeLang(safeDeviceLang());
     private static volatile WeakReference<Activity> currentActivity = new WeakReference<>(null);
+    private static volatile WeakReference<Activity> resumedActivity = new WeakReference<>(null);
 
     private YtForgeBridge() {}
 
@@ -51,7 +58,9 @@ public final class YtForgeBridge {
         app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
             @Override
             public void onActivityCreated(Activity activity, Bundle savedInstanceState) {
-                maybeHandleOpenIntent(activity, activity.getIntent());
+                if (activity != null) {
+                    maybeHandleOpenIntent(activity, activity.getIntent());
+                }
             }
 
             @Override
@@ -59,16 +68,30 @@ public final class YtForgeBridge {
 
             @Override
             public void onActivityResumed(Activity activity) {
-                currentActivity = new WeakReference<>(activity);
+                if (!isActivityAlive(activity)) return;
+                boolean trampoline = isTrampolineActivity(activity);
+                if (!trampoline) {
+                    currentActivity = new WeakReference<>(activity);
+                    resumedActivity = new WeakReference<>(activity);
+                }
                 maybeHandleOpenIntent(activity, activity.getIntent());
-                if (nativeReady) {
-                    FloatingPillOverlay.sync(activity, YtForgeNative.nativeGetFloatingPillEnabled());
+                if (!trampoline) {
+                    if (pendingScreen != null) {
+                        MAIN.removeCallbacks(CONSUME_PENDING);
+                        MAIN.postDelayed(CONSUME_PENDING, OPEN_DELAY_MS);
+                    }
+                    if (nativeReady) {
+                        FloatingPillOverlay.sync(activity, YtForgeNative.nativeGetFloatingPillEnabled());
+                    }
                 }
             }
 
             @Override
             public void onActivityPaused(Activity activity) {
                 FloatingPillOverlay.detach(activity);
+                if (resumedActivity.get() == activity) {
+                    resumedActivity = new WeakReference<>(null);
+                }
             }
 
             @Override
@@ -81,6 +104,9 @@ public final class YtForgeBridge {
             public void onActivityDestroyed(Activity activity) {
                 FloatingPillOverlay.detach(activity);
                 YtForgeUiRenderer.dismissIfShowingFor(activity);
+                if (resumedActivity.get() == activity) {
+                    resumedActivity = new WeakReference<>(null);
+                }
                 Activity cur = currentActivity.get();
                 if (cur == activity) {
                     currentActivity = new WeakReference<>(null);
@@ -164,12 +190,28 @@ public final class YtForgeBridge {
         }
     }
 
-    public static boolean isActivityAlive(Activity activity) {
-        if (activity == null || activity.isFinishing()) return false;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
-            return !activity.isDestroyed();
+    public static void onNewIntent(final Activity activity, final Intent intent) {
+        try {
+            if (!isActivityAlive(activity)) return;
+            if (!isTrampolineActivity(activity)) {
+                currentActivity = new WeakReference<>(activity);
+            }
+            maybeHandleOpenIntent(activity, intent);
+        } catch (Throwable t) {
+            Log.w(TAG, "onNewIntent skipped: " + t.getMessage());
         }
-        return true;
+    }
+
+    public static boolean isActivityAlive(Activity activity) {
+        try {
+            if (activity == null || activity.isFinishing()) return false;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
+                return !activity.isDestroyed();
+            }
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     public static void runOnWorker(Runnable task) {
@@ -190,34 +232,66 @@ public final class YtForgeBridge {
     }
 
     private static void maybeHandleOpenIntent(Activity activity, Intent intent) {
-        if (intent == null || !isActivityAlive(activity)) return;
-        String action = intent.getAction();
-        if (ACTION_INSPECT_VIDEO.equals(action)) {
-            String videoUrl = intent.getStringExtra(EXTRA_VIDEO_URL);
-            intent.setAction(Intent.ACTION_MAIN);
-            intent.removeExtra(EXTRA_VIDEO_URL);
-            if (videoUrl != null && !videoUrl.isEmpty()) {
-                WORKER.execute(() -> {
-                    if (nativeReady) {
-                        YtForgeNative.nativeLookupVideo(videoUrl);
-                    }
-                    MAIN.post(() -> {
-                        if (isActivityAlive(activity)) {
-                            YtForgeUiRenderer.show(activity, "inspector");
+        try {
+            if (intent == null || !isActivityAlive(activity)) return;
+            String action = intent.getAction();
+            if (ACTION_INSPECT_VIDEO.equals(action)) {
+                String videoUrl = intent.getStringExtra(EXTRA_VIDEO_URL);
+                intent.setAction(Intent.ACTION_MAIN);
+                intent.removeExtra(EXTRA_VIDEO_URL);
+                if (videoUrl != null && !videoUrl.isEmpty()) {
+                    WORKER.execute(() -> {
+                        if (nativeReady) {
+                            YtForgeNative.nativeLookupVideo(videoUrl);
                         }
+                        MAIN.post(() -> schedulePendingScreen("inspector"));
                     });
-                });
+                    return;
+                }
+            }
+            boolean shouldOpen = ACTION_OPEN_SETTINGS.equals(action)
+                    || intent.getBooleanExtra(EXTRA_OPEN_SETTINGS, false);
+            if (!shouldOpen) return;
+            intent.removeExtra(EXTRA_OPEN_SETTINGS);
+            if (ACTION_OPEN_SETTINGS.equals(action)) {
+                intent.setAction(Intent.ACTION_MAIN);
+            }
+            schedulePendingScreen("settings");
+        } catch (Throwable t) {
+            Log.w(TAG, "maybeHandleOpenIntent skipped: " + t.getMessage());
+        }
+    }
+
+    private static void schedulePendingScreen(String screen) {
+        pendingScreen = screen;
+        pendingAtMs = SystemClock.elapsedRealtime();
+        MAIN.removeCallbacks(CONSUME_PENDING);
+        MAIN.postDelayed(CONSUME_PENDING, OPEN_DELAY_MS);
+    }
+
+    private static void consumePendingScreen() {
+        try {
+            String screen = pendingScreen;
+            if (screen == null) return;
+            if (SystemClock.elapsedRealtime() - pendingAtMs > PENDING_TTL_MS) {
+                pendingScreen = null;
                 return;
             }
+            Activity act = resumedActivity.get();
+            if (!isActivityAlive(act) || isTrampolineActivity(act)) {
+                return;
+            }
+            pendingScreen = null;
+            YtForgeUiRenderer.show(act, screen);
+        } catch (Throwable t) {
+            Log.w(TAG, "consumePendingScreen skipped: " + t.getMessage());
         }
-        boolean shouldOpen = ACTION_OPEN_SETTINGS.equals(action)
-                || intent.getBooleanExtra(EXTRA_OPEN_SETTINGS, false);
-        if (!shouldOpen) return;
-        intent.removeExtra(EXTRA_OPEN_SETTINGS);
-        if (ACTION_OPEN_SETTINGS.equals(action)) {
-            intent.setAction(Intent.ACTION_MAIN);
-        }
-        MAIN.postDelayed(() -> openSettings(activity), 350L);
+    }
+
+    private static boolean isTrampolineActivity(Activity activity) {
+        if (activity == null) return true;
+        String name = activity.getClass().getName();
+        return name.contains("Shell$") || name.contains("Shell_");
     }
 
     private static String safeDeviceLang() {

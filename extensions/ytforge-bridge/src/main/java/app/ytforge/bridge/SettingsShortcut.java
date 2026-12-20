@@ -32,7 +32,9 @@ public final class SettingsShortcut {
         if (launch == null) return;
         launch.setAction(YtForgeBridge.ACTION_OPEN_SETTINGS);
         launch.putExtra(YtForgeBridge.EXTRA_OPEN_SETTINGS, true);
-        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP);
 
         boolean th = langTag != null && langTag.trim().toLowerCase(Locale.US).startsWith("th");
         String longLabel = th ? "ตั้งค่า YTForge" : "YTForge Settings";

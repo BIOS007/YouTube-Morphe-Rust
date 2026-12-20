@@ -1,4 +1,4 @@
-# YouTube Morphe Rust (`YTForge v0.3.0`)
+# YouTube Morphe Rust (`YTForge v0.3.1`)
 
 Companion **Morphe Patch Source (`.mpp`)** + **Rust Native Loader (`libytforge.so`)** + **Hybrid Plugin Runtime (QuickJS `.js` + `wasmi 2.0` `.wasm`)** inspired by Sunbird's thin-patch / thick-runtime architecture.
 
@@ -6,7 +6,20 @@ Pairs cleanly alongside **`MorpheApp/morphe-patches`** (official Morphe handles 
 
 > **Honest Scope Note:** In YouTube Morphe + YTForge, **only the YTForge companion engine** (DeArrow, RYD, SponsorBlock, SQLite cache, QuickJS, `wasmi`, UI-wire) runs in Rust (`10–19 ms` warm-DB cold-process init; `183 ms` first-run DB schema creation; instant SQLite cache hits). Roughly **95%** of the YouTube UI and player remains Google's Java/Kotlin + Litho + `libgoogle3.so`. If you want maximum size & RAM savings instead, see standalone **`RustForgeYT v1.2.0`** (`F:\Dowload\Project\YouTube-Rust-Client`: `7.94 MiB` APK, `112.3 MB PSS` RAM — **71.7% less** than official YouTube `21.51.370` at `397.5 MB PSS`).
 
-## What's New in `v0.3.0`
+## What's New in `v0.3.1`
+
+- **Fixed Warm-App `onNewIntent()` Shortcut**: `YtForgeLoaderPatch.kt` now hooks `MainActivity.onNewIntent(Intent)` alongside `Application.onCreate()` and forwards intents to `YtForgeBridge.onNewIntent(activity, intent)`, so `app.ytforge.ACTION_OPEN_SETTINGS` opens YTForge even while YouTube is already open in the foreground/background.
+- **Private GitHub Release Metadata**: Updated `patches-bundle.json` (`created_at`, `download_url`, `version: "0.3.1"`) and `plugins/index.json` raw URLs for `https://github.com/BIOS007/YouTube-Morphe-Rust` (**Private** repository).
+- **Verified `v0.3.1` Release & Artifacts**: Private repo [`BIOS007/YouTube-Morphe-Rust`](https://github.com/BIOS007/YouTube-Morphe-Rust) • Release [`v0.3.1`](https://github.com/BIOS007/YouTube-Morphe-Rust/releases/tag/v0.3.1) • `patches-0.3.1.mpp` **`5,544,438 B` (`5.29 MiB`, `-15.56%` vs v0.2.0)** `SHA-256: ccf6881185e6d3581eff2c422c0088c1ca1ccb3f6901195481e97f6feb01dc27` • `arm64-v8a/libytforge.so` **`5.23 MiB`** (`5,479,488 B`) / `x86_64/libytforge.so` **`6.03 MiB`** (`6,321,032 B`) • Single-ABI APKs: `phone` **`115.28 MiB`** (`-48.25%` vs v0.2.0) / `mumu` **`117.49 MiB`** (`-47.26%`) • Live MuMu QA **PASSED** (warm `onNewIntent()` popup **PASS**, `settings_fragment_cairo.xml` `YTForge Settings & Plugins` visible & tap **PASS** after fixing `Shell$HomeActivity` trampoline drop, `0` crashes, `0` Simple Mode jargon leaks).
+
+## Repository Visibility (Private)
+
+`https://github.com/BIOS007/YouTube-Morphe-Rust` is a **Private** repository (only **`BIOS007`** can access).
+- **Android Morphe Manager**: Log in as `BIOS007`, download **`patches-0.3.1.mpp`** from GitHub Releases, and import it locally (**Local Import**). Do not select `-javadoc.mpp` or `-sources.mpp`.
+- **1-Tap Auto-Update (Optional Later)**: Switch repository visibility from **Private → Public** in GitHub Settings if you later want Morphe Manager URL auto-updates and unauthenticated `raw.githubusercontent.com` plugin registry fetches.
+- **ไทย (ย่อ)**: Repo นี้เป็น **Private** (เข้าถึงได้เฉพาะบัญชี `BIOS007`) บนมือถือให้โหลด `patches-0.3.1.mpp` จาก GitHub Releases แล้วนำเข้าแบบ Local ใน Morphe Manager หากอยากใช้ลิงก์อัปเดตอัตโนมัติในอนาคตค่อยเปลี่ยนเป็น Public ภายหลัง
+
+## Highlights from `v0.3.0`
 
 - **Simple Mode by Default**: Friendly, jargon-free single Settings screen with auto-detected **Thai / English (`Auto / ไทย / English`)**, Clear Cache with plain item count, and clean toggles for DeArrow, Dislikes (RYD), and SponsorBlock.
 - **Floating Quick Button OFF by Default**: No floating pill covering YouTube thumbnails on first launch; toggle it anytime from YTForge Settings (or open YTForge via the App Shortcut / YouTube Settings menu).
@@ -21,7 +34,7 @@ Pairs cleanly alongside **`MorpheApp/morphe-patches`** (official Morphe handles 
 
 ## Quick Patch (Recommended for Users)
 
-Requires Java 21, `morphe-desktop-2.8.0-all.jar` at `F:\Dowload\Project\Tools\Morphe\`, a built `patches-0.3.0.mpp`, and a base APK (auto-checks `F:\Dowload\YouTube\YouTube-21.35.448-patches-2.6.0.apk`):
+Requires Java 21, `morphe-desktop-2.8.0-all.jar` at `F:\Dowload\Project\Tools\Morphe\`, a built `patches-0.3.1.mpp`, and a base APK (auto-checks `F:\Dowload\YouTube\YouTube-21.35.448-patches-2.6.0.apk`):
 
 ```powershell
 # Android phone (arm64-v8a single-ABI)
@@ -35,7 +48,7 @@ Requires Java 21, `morphe-desktop-2.8.0-all.jar` at `F:\Dowload\Project\Tools\Mo
 ```
 
 > **Note:** `MorpheApp/morphe-patches v2.6.0` supports up to YouTube `21.35.448` (fails on `21.51.370` at `SearchResultsListBottomPaddingFingerprint`). `YTForge Rust Loader` patches both `21.51.370` and `app.morphe.android.youtube 21.35.448` cleanly. On **vivo OriginOS (V2352A)**, push the output APK to `/sdcard/Download/` and tap it in Files to install.  
-> **Known v0.3.0 Caveat (`v0.3.1` follow-up):** If YouTube is already open, launching the App Shortcut delivers `ACTION_OPEN_SETTINGS` via `onNewIntent()`, which is not yet hooked (only `Application.onCreate()` is hooked). Cold-launch the shortcut (close YouTube first) or tap the floating pill inside the app.
+> **Fixed in `v0.3.1`:** Warm-app `ACTION_OPEN_SETTINGS` delivery is hooked via `MainActivity.onNewIntent()`, and the `Shell$HomeActivity` trampoline drop on YouTube Settings tap is fixed — both verified **PASS** live on MuMu (`0` crashes; see [`docs/USER_QA_REPORT.md`](docs/USER_QA_REPORT.md)).
 
 ## Architecture
 
@@ -43,7 +56,7 @@ Requires Java 21, `morphe-desktop-2.8.0-all.jar` at `F:\Dowload\Project\Tools\Mo
 - **`crates/ytforge-runtime`**: Hybrid plugin sandbox combining **QuickJS (`rquickjs 0.15`)** for `.js` plugins and **WebAssembly (`wasmi 2.0`)** fuel-metered `.wasm` interpreter plugins (zero JIT / W^X — Android-safe) with shared capability gates (`http_public`, `storage`, `ui_toast`, `player_read`).
 - **`crates/ytforge-loader`**: `libytforge.so` (`arm64-v8a` + `x86_64`) exposing JNI functions (including `nativeSetLanguage`) to `app.ytforge.bridge.YtForgeNative`.
 - **`extensions/ytforge-bridge`**: Dependency-free Java DEX extension (`ytforge-bridge.mpe`) that loads `libytforge.so`, installs a localized App Shortcut (`YTForge`), supports `ACTION_OPEN_SETTINGS` and `ACTION_INSPECT_VIDEO`, manages the optional draggable floating mini-pill (no `SYSTEM_ALERT_WINDOW` permission), and renders Rust UI-op screens.
-- **`patches`**: Morphe patch module (`software.morphe.patches 2.3.1`) injecting `libytforge.so` (`extractNativeLibs="true"`), merging `ytforge-bridge.mpe`, inserting `YtForgeBridge.init(this)` in `Application.onCreate()`, adding best-effort `settings_fragment_cairo.xml` entry, and offering optional `YTForge Safe Clone` (`default = false`).
+- **`patches`**: Morphe patch module (`software.morphe.patches 2.3.1`) injecting `libytforge.so` (`extractNativeLibs="true"`), merging `ytforge-bridge.mpe`, inserting `YtForgeBridge.init(this)` in `Application.onCreate()` and `YtForgeBridge.onNewIntent(this, intent)` in `MainActivity.onNewIntent()`, adding best-effort `settings_fragment_cairo.xml` entry, and offering optional `YTForge Safe Clone` (`default = false`).
 
 ## Build from Source
 
@@ -53,7 +66,7 @@ Requires Java 21, `morphe-desktop-2.8.0-all.jar` at `F:\Dowload\Project\Tools\Mo
 
 Outputs:
 - `patches/src/main/resources/ytforge/lib/{arm64-v8a,x86_64}/libytforge.so`
-- `patches/build/libs/patches-0.3.0.mpp`
+- `patches/build/libs/patches-0.3.1.mpp`
 - `patches-list.json`
 
 ## Manual `morphe-desktop` Command
@@ -61,7 +74,7 @@ Outputs:
 ```powershell
 java -jar "F:\Dowload\Project\Tools\Morphe\morphe-desktop-2.8.0-all.jar" patch `
   -f `
-  -p "patches\build\libs\patches-0.3.0.mpp" `
+  -p "patches\build\libs\patches-0.3.1.mpp" `
   --striplibs arm64-v8a `
   -o "dist\youtube-morphe-ytforge-arm64-v8a.apk" `
   "F:\Dowload\YouTube\YouTube-21.35.448-patches-2.6.0.apk"

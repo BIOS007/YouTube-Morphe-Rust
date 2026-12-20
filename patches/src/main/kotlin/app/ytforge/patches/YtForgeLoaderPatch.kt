@@ -11,7 +11,11 @@ import app.morphe.patcher.patch.resourceFile
 import org.w3c.dom.Element
 
 private const val BRIDGE_CLASS = "Lapp/ytforge/bridge/YtForgeBridge;"
+private const val MAIN_ACTIVITY_CLASS = "Lcom/google/android/apps/youtube/app/watchwhile/MainActivity;"
 private const val LIB_NAME = "libytforge.so"
+private const val ACC_STATIC = 0x8
+private const val ACC_NATIVE = 0x100
+private const val ACC_ABSTRACT = 0x400
 
 private val LOADER_RESOURCES = mapOf(
     "arm64-v8a" to "/ytforge/lib/arm64-v8a/$LIB_NAME",
@@ -109,52 +113,190 @@ val ytForgeLoaderPatch = patch(
             )
         }
 
-        // 4. Best-effort YouTube Settings menu entry (zero R8 fingerprints; falls back silently to
+        // 4. Best-effort warm-intent hook on MainActivity.onNewIntent(Intent) (walks superclasses
+        //    such as SwipeControlsHostActivity -> Lrbc; -> Lrda; on 21.35.448 or Lsnr; -> Lsqg;
+        //    on 21.51.370). Wrapped gracefully so future YouTube refactors never abort patching.
+        runCatching {
+            val startActivityClass = if (classDefByOrNull(MAIN_ACTIVITY_CLASS) != null) {
+                MAIN_ACTIVITY_CLASS
+            } else {
+                val manifestTarget = runCatching {
+                    document("AndroidManifest.xml").use { m ->
+                        val info = resolveActiveLauncher(m)
+                        val raw = info.targetActivity ?: info.componentName
+                        raw?.takeIf { it.isNotBlank() }?.let { cls ->
+                            val fqcn = if (cls.startsWith(".")) "${info.packageName}$cls" else cls
+                            "L${fqcn.replace('.', '/')};"
+                        }
+                    }
+                }.getOrNull()
+                manifestTarget ?: MAIN_ACTIVITY_CLASS
+            }
+
+            var actType = startActivityClass
+            var actHops = 0
+            while (actHops < 16 && actType != "Landroid/app/Activity;" && actType != "Ljava/lang/Object;") {
+                val classDef = classDefByOrNull(actType) ?: break
+                val match = classDef.methods.firstOrNull { method ->
+                    method.name == "onNewIntent" &&
+                        method.parameterTypes.size == 1 &&
+                        method.parameterTypes[0].toString() == "Landroid/content/Intent;" &&
+                        method.returnType == "V" &&
+                        (method.accessFlags and ACC_STATIC) == 0 &&
+                        (method.accessFlags and (ACC_NATIVE or ACC_ABSTRACT)) == 0
+                }
+                if (match != null) {
+                    val mutableClass = mutableClassDefBy(actType)
+                    val mutableOnNewIntent = mutableClass.methods.firstOrNull { method ->
+                        method.name == "onNewIntent" &&
+                            method.parameterTypes.size == 1 &&
+                            method.parameterTypes[0].toString() == "Landroid/content/Intent;" &&
+                            method.returnType == "V" &&
+                            (method.accessFlags and ACC_STATIC) == 0 &&
+                            (method.accessFlags and (ACC_NATIVE or ACC_ABSTRACT)) == 0
+                    }
+                    val impl = mutableOnNewIntent?.implementation
+                    if (mutableOnNewIntent != null && impl != null && impl.registerCount >= 2) {
+                        val invokeOp = if (impl.registerCount <= 16) {
+                            "invoke-static {p0, p1}"
+                        } else {
+                            "invoke-static/range {p0 .. p1}"
+                        }
+                        mutableOnNewIntent.addInstruction(
+                            0,
+                            "$invokeOp, $BRIDGE_CLASS->onNewIntent(Landroid/app/Activity;Landroid/content/Intent;)V"
+                        )
+                    }
+                    break
+                }
+                actType = classDef.superclass ?: break
+                actHops++
+            }
+        }
+
+        // 5. Best-effort YouTube Settings menu entry (zero R8 fingerprints; falls back silently to
         //    App Shortcut + optional Floating Pill if a future YouTube version removes this XML).
-        //    Note: Runs inside execute/finalize after any package-rename patch resolves final package.
+        //    Runs inside finalize {} after any package-rename or icon-alias patch resolves final manifest.
     }
 
     finalize {
         runCatching {
-            val (pkgName, launcherClass) = document("AndroidManifest.xml").use { m ->
-                val pkg = m.documentElement.getAttribute("package")
-                var launcher: String? = null
-                val aliases = m.getElementsByTagName("activity-alias")
-                for (i in 0 until aliases.length) {
-                    val el = aliases.item(i) as? Element ?: continue
-                    val filters = el.getElementsByTagName("action")
-                    for (j in 0 until filters.length) {
-                        val a = filters.item(j) as? Element ?: continue
-                        if (a.getAttribute("android:name") == "android.intent.action.MAIN") {
-                            launcher = el.getAttribute("android:name")
-                            break
-                        }
-                    }
-                    if (launcher != null) break
-                }
-                pkg to launcher
-            }
-            if (pkgName.isNullOrBlank()) return@runCatching
+            val launcher = document("AndroidManifest.xml").use { m -> resolveActiveLauncher(m) }
+            val pkgName = launcher.packageName
+            val launcherClass = launcher.componentName
+            if (pkgName.isBlank()) return@runCatching
             document("res/xml/settings_fragment_cairo.xml").use { d ->
                 val screen = d.documentElement ?: return@use
-                val pref = d.createElement("Preference")
+
+                // Update in place if already injected (e.g. re-patching), else insert at top.
+                var existingPref: Element? = null
+                val prefs = screen.getElementsByTagName("Preference")
+                for (i in 0 until prefs.length) {
+                    val el = prefs.item(i) as? Element ?: continue
+                    if (el.getAttribute("android:key") == "ytforge_settings") {
+                        existingPref = el
+                        break
+                    }
+                }
+
+                val pref = existingPref ?: d.createElement("Preference")
                 pref.setAttribute("android:key", "ytforge_settings")
                 pref.setAttribute("android:title", "YTForge Settings & Plugins")
                 pref.setAttribute(
                     "android:summary",
                     "Rust runtime, QuickJS plugins, DeArrow, RYD, SponsorBlock"
                 )
-                val intent = d.createElement("intent")
+
+                val existingIntent = pref.getElementsByTagName("intent").item(0) as? Element
+                val intent = existingIntent ?: d.createElement("intent")
                 intent.setAttribute("android:action", "app.ytforge.ACTION_OPEN_SETTINGS")
                 intent.setAttribute("android:targetPackage", pkgName)
                 if (!launcherClass.isNullOrBlank()) {
                     val fqcn = if (launcherClass.startsWith(".")) "$pkgName$launcherClass" else launcherClass
                     intent.setAttribute("android:targetClass", fqcn)
+                } else {
+                    intent.removeAttribute("android:targetClass")
                 }
-                pref.appendChild(intent)
-                val firstChild = screen.firstChild
-                if (firstChild != null) screen.insertBefore(pref, firstChild) else screen.appendChild(pref)
+                if (existingIntent == null) pref.appendChild(intent)
+
+                if (existingPref == null) {
+                    val firstChild = screen.firstChild
+                    if (firstChild != null) screen.insertBefore(pref, firstChild) else screen.appendChild(pref)
+                }
             }
         }
     }
+}
+
+private data class LauncherTarget(
+    val packageName: String,
+    val componentName: String?,
+    val targetActivity: String?,
+)
+
+private fun resolveActiveLauncher(manifest: org.w3c.dom.Document): LauncherTarget {
+    val pkg = manifest.documentElement?.getAttribute("package").orEmpty()
+
+    fun isExplicitlyEnabled(el: Element): Boolean {
+        val enabled = el.getAttribute("android:enabled")
+        return enabled.isBlank() || enabled.equals("true", ignoreCase = true)
+    }
+
+    fun isNotExplicitlyDisabled(el: Element): Boolean {
+        val enabled = el.getAttribute("android:enabled")
+        return !enabled.equals("false", ignoreCase = true)
+    }
+
+    fun hasMainFilter(el: Element, requireLauncher: Boolean): Boolean {
+        val filters = el.getElementsByTagName("intent-filter")
+        for (i in 0 until filters.length) {
+            val filter = filters.item(i) as? Element ?: continue
+            var hasMain = false
+            var hasLauncher = !requireLauncher
+            val actions = filter.getElementsByTagName("action")
+            for (j in 0 until actions.length) {
+                val a = actions.item(j) as? Element ?: continue
+                if (a.getAttribute("android:name") == "android.intent.action.MAIN") {
+                    hasMain = true
+                    break
+                }
+            }
+            if (requireLauncher) {
+                val categories = filter.getElementsByTagName("category")
+                for (j in 0 until categories.length) {
+                    val c = categories.item(j) as? Element ?: continue
+                    if (c.getAttribute("android:name") == "android.intent.category.LAUNCHER") {
+                        hasLauncher = true
+                        break
+                    }
+                }
+            }
+            if (hasMain && hasLauncher) return true
+        }
+        return false
+    }
+
+    fun findMatch(tag: String, requireLauncher: Boolean, predicate: (Element) -> Boolean): Element? {
+        val nodes = manifest.getElementsByTagName(tag)
+        for (i in 0 until nodes.length) {
+            val el = nodes.item(i) as? Element ?: continue
+            val name = el.getAttribute("android:name")
+            if (name.isBlank()) continue
+            if (predicate(el) && hasMainFilter(el, requireLauncher)) return el
+        }
+        return null
+    }
+
+    val chosen = findMatch("activity-alias", requireLauncher = true, ::isExplicitlyEnabled)
+        ?: findMatch("activity-alias", requireLauncher = true, ::isNotExplicitlyDisabled)
+        ?: findMatch("activity", requireLauncher = true, ::isExplicitlyEnabled)
+        ?: findMatch("activity", requireLauncher = true, ::isNotExplicitlyDisabled)
+        ?: findMatch("activity-alias", requireLauncher = false, ::isExplicitlyEnabled)
+        ?: findMatch("activity-alias", requireLauncher = false, ::isNotExplicitlyDisabled)
+        ?: findMatch("activity", requireLauncher = false, ::isExplicitlyEnabled)
+        ?: findMatch("activity", requireLauncher = false, ::isNotExplicitlyDisabled)
+
+    val compName = chosen?.getAttribute("android:name")?.takeIf { it.isNotBlank() }
+    val targetAct = chosen?.getAttribute("android:targetActivity")?.takeIf { it.isNotBlank() }
+    return LauncherTarget(pkg, compName, targetAct)
 }

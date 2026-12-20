@@ -1,6 +1,9 @@
-# คู่มือแพตช์และใช้งาน YTForge v0.3.0 (ฉบับเข้าใจง่าย)
+# คู่มือแพตช์และใช้งาน YTForge v0.3.1 (ฉบับเข้าใจง่าย)
 
-คู่มือนี้อธิบายวิธีแพตช์และใช้งาน **YouTube Morphe + YTForge v0.3.0** ทั้งบนคอม (Windows) และบนมือถือ Android แบบไม่ต้องงงศัพท์เทคนิค พร้อมบอกความจริงเรื่องขนาดไฟล์, RAM, และความเร็วแบบตรงไปตรงมา
+คู่มือนี้อธิบายวิธีแพตช์และใช้งาน **YouTube Morphe + YTForge v0.3.1** ทั้งบนคอม (Windows) และบนมือถือ Android แบบไม่ต้องงงศัพท์เทคนิค พร้อมบอกความจริงเรื่องขนาดไฟล์, RAM, และความเร็วแบบตรงไปตรงมา
+
+> **Repo ส่วนตัว (Private Repository):** ซอร์สโค้ดและไฟล์ Release อยู่ที่ `https://github.com/BIOS007/YouTube-Morphe-Rust` ซึ่งเป็น **Private Repo** (มีเพียงบัญชี **`BIOS007`** ที่เข้าถึงได้)  
+> - **หน้า GitHub Release `v0.3.1`**: `https://github.com/BIOS007/YouTube-Morphe-Rust/releases/tag/v0.3.1` *(ต้องล็อกอินบัญชี `BIOS007` เพราะเป็น Private Repo)*
 
 ---
 
@@ -9,9 +12,16 @@
 | ตัวเลือก | ขนาด APK | RAM (`TOTAL PSS`) | พื้นที่บน MuMu (App / Data / Total) | เหมาะกับใคร |
 | --- | ---: | ---: | --- | --- |
 | **YouTube Morphe + YTForge v0.2.0** (Universal 4 ABIs) | `222.75 MiB` | — | `404 MB` / `199 MB` / `606 MB` | รุ่นเก่า (เก็บทุก ABI ไว้ในไฟล์เดียว) |
-| **YouTube Morphe + YTForge v0.3.0** (`-Target phone`, `arm64-v8a`) | **`115.27 MiB`** *(ลดลง **48.25%**)* | *(ดูผลวัดบนเครื่องจริง)* | *(เฉพาะมือถือ `arm64-v8a`)* | มือถือ Android ทั่วไปที่อยากได้หน้าตา YouTube ต้นฉบับ + Morphe + YTForge |
-| **YouTube Morphe + YTForge v0.3.0** (`-Target mumu`, `x86_64`) | **`117.48 MiB`** *(ลดลง **47.26%**)* | **`436.7 MiB`** *(Home feed, `447,176 KB`)* / `405.1 MiB` *(หน้า dialog MicroG)* | **`296 MB`** / `4.29 MB` *(Cache `3.58 MB`)* / **`304 MB`** | MuMu Player / Emulator บน Windows |
+| **YouTube Morphe + YTForge v0.3.0** (`-Target phone`, `arm64-v8a`, *ฐานอ้างอิง*) | **`115.27 MiB`** *(ลดลง **48.25%**)* | *(ดูผลวัดบนเครื่องจริง)* | *(เฉพาะมือถือ `arm64-v8a`)* | มือถือ Android ทั่วไปที่อยากได้หน้าตา YouTube ต้นฉบับ + Morphe + YTForge |
+| **YouTube Morphe + YTForge v0.3.0** (`-Target mumu`, `x86_64`, *ฐานอ้างอิง*) | **`117.48 MiB`** *(ลดลง **47.26%**)* | **`436.7 MiB`** *(Home feed, `447,176 KB`)* / `405.1 MiB` *(หน้า dialog MicroG)* | **`296 MB`** / `4.29 MB` *(Cache `3.58 MB`)* / **`304 MB`** | MuMu Player / Emulator บน Windows |
 | **RustForgeYT v1.2.0** *(แอปแยก Pure Rust)* | **`7.94 MiB`** | **`112.3 MB`** *(ประหยัดกว่า 71.7%)* | เล็กมาก | คนที่เน้นเบา ประหยัดพื้นที่และ RAM สูงสุด |
+
+> **ผลบิลด์จริง `v0.3.1` (ตรวจยืนยันแล้ว):**  
+> - `patches-0.3.1.mpp`: **`5,544,438 B` (`5.29 MiB`, `-15.56%` จาก v0.2.0)** | SHA-256 `ccf6881185e6d3581eff2c422c0088c1ca1ccb3f6901195481e97f6feb01dc27`  
+> - `libytforge.so` (`arm64-v8a`): **`5,479,488 B` (`5.23 MiB`, `-22.75%`)** | SHA-256 `cc7eb36de6ba07b6fff4b9393e0a72c3a55f103e3bd76fdc0236f3246493e9e6`  
+> - `libytforge.so` (`x86_64`): **`6,321,032 B` (`6.03 MiB`, `-17.41%`)** | SHA-256 `e943d025696e1181217dbf9e6ed7733f775b91042b2bbc98cec054c9e44626b8`  
+> - APK `-Target phone` (`arm64-v8a`): **`115.28 MiB` (`120,877,878 B`, `-48.25%` จาก v0.2.0)** | SHA-256 `e922a3ef6f890587097efe375009a03e826ceb9011a78604385cfa78af209e38`  
+> - APK `-Target mumu` (`x86_64`): **`117.49 MiB` (`123,191,998 B`, `-47.26%` จาก v0.2.0)** | SHA-256 `dc50153778e04f6b4427840ffc76c2cd4bae0b8c4714ae764cd9ab2737c55f14`
 
 > **หมายเหตุอ้างอิง RAM**: YouTube ทางการ `21.51.370` ใช้ RAM `397.5 MB PSS` (เทียบแล้ว `RustForgeYT v1.2.0` ประหยัด RAM ลง **71.7%** จาก `397.5` เหลือ `112.3 MB PSS`) ส่วนบน MuMu `x86_64` ตัว `YouTube Morphe + YTForge v0.3.0` วัดได้ `405.1 MiB` (`414,776 KB`) ตอนหน้า dialog MicroG และ `436.7 MiB` (`447,176 KB`) ตอนหน้า Home feed (เพราะตัวแอปหลักยังเป็น YouTube ของ Google)
 
@@ -35,7 +45,7 @@
 ### สิ่งที่ต้องมี
 1. **Java 21** (สคริปต์รองรับ `java` ใน `PATH` หรือ `C:\Program Files\Eclipse Adoptium\jdk-21.0.13.10002-hotspot\bin\java.exe`)
 2. **`morphe-desktop-2.8.0-all.jar`** อยู่ที่ `F:\Dowload\Project\Tools\Morphe\morphe-desktop-2.8.0-all.jar`
-3. ไฟล์ **`patches-0.3.0.mpp`** ใน `patches\build\libs\` *(หากยังไม่มี ให้รัน `.\scripts\build-all.ps1 -GenerateList` ก่อน)*
+3. ไฟล์ **`patches-0.3.1.mpp`** ใน `patches\build\libs\` *(หากยังไม่มี ให้รัน `.\scripts\build-all.ps1 -GenerateList` ก่อน)*
 4. ไฟล์ฐาน **`YouTube-21.35.448-patches-2.6.0.apk`** (ค่าเริ่มต้นอยู่ที่ `F:\Dowload\YouTube\`)
 
 ### รันคำสั่งใน PowerShell (ภายในโฟลเดอร์ `F:\Dowload\Project\YouTube Morphe Rust`)
@@ -74,12 +84,17 @@ adb push ".\dist\<ชื่อไฟล์ที่สคริปต์สร�
 
 ## 4. วิธีแพตช์บนมือถือ Android (Morphe Manager)
 
-> **สำคัญ**: ตอนนี้ยัง **ไม่มีลิงก์ GitHub สาธารณะ** ของ YTForge ให้กดเพิ่มออนไลน์ใน Morphe Manager ต้องนำเข้าไฟล์ `.mpp` จากเครื่อง (Local Import) เท่านั้น
+> **สำคัญ — Private Repo (`https://github.com/BIOS007/YouTube-Morphe-Rust`):**  
+> Repository นี้ถูกตั้งค่าเป็น **Private (ส่วนตัว)** มีเพียงบัญชี **`BIOS007`** ที่เข้าถึงได้ ดังนั้นแอป Morphe Manager บนมือถือ Android **ยังไม่สามารถดึงอัปเดตผ่าน URL อัตโนมัติแบบไม่ต้องล็อกอินได้**  
+> - **วิธีใช้งานตอนนี้**: ล็อกอิน GitHub ด้วยบัญชี `BIOS007` → ดาวน์โหลด **`patches-0.3.1.mpp`** จากหน้า **GitHub Releases** → นำเข้าแบบ **Local Import (ไฟล์ในเครื่อง)** ใน Morphe Manager  
+> - **หากต้องการ 1-Tap URL Auto-Update ในอนาคต**: สามารถเข้าไปเปลี่ยนการมองเห็นของ Repo จาก **Private → Public** ในหน้า GitHub Settings ภายหลังได้ *(รวมถึงลิงก์ `raw.githubusercontent.com` ของ `plugins/index.json` ก็จะเปิดให้โหลดตรงๆ โดยไม่ต้องใช้ Token เมื่อเปลี่ยนเป็น Public)*  
+> - **URL Release `v0.3.1`**: `https://github.com/BIOS007/YouTube-Morphe-Rust/releases/tag/v0.3.1`  
+> - **SHA-256 `patches-0.3.1.mpp`**: `ccf6881185e6d3581eff2c422c0088c1ca1ccb3f6901195481e97f6feb01dc27`
 
 ### ขั้นตอน
-1. คัดลอกไฟล์ **`patches-0.3.0.mpp`** ไปไว้ในมือถือ (เช่น `/sdcard/Download/`)
-   - **ระวังอย่าเลือกผิดไฟล์**: ห้ามใช้ `patches-0.3.0-javadoc.mpp` หรือ `patches-0.3.0-sources.mpp` ให้ใช้ไฟล์ **`patches-0.3.0.mpp`** เท่านั้น
-2. เปิดแอป **Morphe Manager** → ไปที่เมนู **Patches / แหล่งแพตช์ (Patch Sources)** → เลือกเพิ่มแบบ **ไฟล์ในเครื่อง (Local)** → เลือก `patches-0.3.0.mpp`
+1. คัดลอกไฟล์ **`patches-0.3.1.mpp`** ที่ดาวน์โหลดจาก GitHub Releases (หรือที่บิลด์เองจากคอม) ไปไว้ในมือถือ (เช่น `/sdcard/Download/`)
+   - **ระวังอย่าเลือกผิดไฟล์**: ห้ามใช้ `patches-0.3.1-javadoc.mpp` หรือ `patches-0.3.1-sources.mpp` ให้ใช้ไฟล์ **`patches-0.3.1.mpp`** เท่านั้น
+2. เปิดแอป **Morphe Manager** → ไปที่เมนู **Patches / แหล่งแพตช์ (Patch Sources)** → เลือกเพิ่มแบบ **ไฟล์ในเครื่อง (Local)** → เลือก `patches-0.3.1.mpp`
 3. เลือกแอปฐาน **YouTube `21.35.448`** (ไฟล์ APK หรือแพ็กเกจ `app.morphe.android.youtube`)
 4. ตรวจสอบรายการแพตช์ของ YTForge:
    - **`YTForge Rust Loader`**: เปิดไว้เป็นค่าเริ่มต้น (`default = true`)
@@ -96,11 +111,14 @@ adb push ".\dist\<ชื่อไฟล์ที่สคริปต์สร�
 
 ### เปิดหน้า YTForge ได้ 2 ทาง
 1. **ทางลัดแอป (App Shortcut — แนะนำ ใช้ได้แม้ Google เปลี่ยนหน้าตั้งค่า)**: กดค้างที่ไอคอนแอป YouTube บนหน้าจอโฮม → แตะ **YTForge** (`ตั้งค่า YTForge` / `YTForge Settings`)
-2. **เมนูตั้งค่าใน YouTube**: เปิด YouTube → **ตั้งค่า (Settings)** → **`YTForge Settings & Plugins`** *(หมายเหตุ QA: รายการใน `settings_fragment_cairo.xml` ยังไม่ได้แตะทดสอบสดในรอบ v0.3.0)*
+2. **เมนูตั้งค่าใน YouTube**: เปิด YouTube → **ตั้งค่า (Settings)** → **`YTForge Settings & Plugins`**  
+   - **ผลทดสอบสดบน MuMu `v0.3.1`: ผ่าน (PASS)** — เมนู `YTForge Settings & Plugins` แสดงอยู่ด้านบนสุดของหน้าตั้งค่า YouTube และแตะเปิดหน้า YTForge Simple Mode ได้จริงโดยไม่เด้งหรือแครช *(แก้ปัญหา trampoline `Shell$HomeActivity` ปิดตัวเองก่อนครบดีเลย์แล้ว)*
 
-> **ข้อจำกัดที่ทราบใน v0.3.0 (รอแก้ใน v0.3.1)**: ถ้า YouTube **เปิดค้างอยู่เบื้องหลังแล้ว** การส่ง `app.ytforge.ACTION_OPEN_SETTINGS` ผ่านทางลัดแอปจะส่งเข้า `onNewIntent()` ของหน้าเดิม ซึ่งตัวแพตช์ปัจจุบันยังไม่ได้ hook `MainActivity.onNewIntent()` (hook เฉพาะ `Application.onCreate()`) ดังนั้นหากกดทางลัดแล้วหน้าต่างไม่เด้ง ให้ **ปัดปิดแอป YouTube ก่อนแล้วค่อยแตะทางลัด** หรือเปิด **ปุ่มลอย** ชั่วคราวแล้วแตะจากในแอปได้ทันที
+> **แก้ไขแล้วใน v0.3.1 — ทางลัดแอปตอนเปิด YouTube ค้างอยู่ (`MainActivity.onNewIntent()`)**:  
+> ตัวแพตช์เพิ่ม hook `YtForgeBridge.onNewIntent(activity, intent)` ใน `MainActivity.onNewIntent()` แล้ว ทำให้สามารถกดทางลัด **YTForge** (`app.ytforge.ACTION_OPEN_SETTINGS`) เปิดหน้าตั้งค่าได้แม้ YouTube กำลังเปิดทำงานอยู่เบื้องหลังโดยไม่ต้องปัดปิดแอปก่อน  
+> - **ผลทดสอบสดบน MuMu `v0.3.1`: ผ่าน (PASS)** — ส่ง `ACTION_OPEN_SETTINGS` ขณะ YouTube เปิดค้างอยู่ (`PID 31333`, ไม่ force-stop) หน้า YTForge Simple Mode เด้งขึ้นมาทันที แครช `0` และไม่มีศัพท์เทคนิคหลุด
 
-### โหมดใช้งานทั่วไป (Simple Mode — ค่าเริ่มต้นใน v0.3.0)
+### โหมดใช้งานทั่วไป (Simple Mode — ค่าเริ่มต้นตั้งแต่ v0.3.0 / ใช้ต่อใน v0.3.1)
 หน้าแรกออกแบบมาให้สะอาดตา **ไม่มีแถบแท็บรก และไม่มีศัพท์เทคนิค**:
 - **ปรับชื่อและปกคลิปให้น่าเชื่อถือ** *(DeArrow)*
 - **แสดงจำนวน Dislike** *(Return YouTube Dislike)*
@@ -141,11 +159,11 @@ adb push ".\dist\<ชื่อไฟล์ที่สคริปต์สร�
 ## 7. แก้ปัญหาเบื้องต้น (FAQ)
 
 - **ไม่เห็นเมนู `YTForge Settings & Plugins` ในตั้งค่า YouTube?**  
-  ใช้วิธีกดค้างไอคอนแอป YouTube → ทางลัด **YTForge** ได้เลย *(ถ้าแอปเปิดค้างอยู่ ให้ปัดปิดแอปก่อนเปิดผ่านทางลัด เนื่องจาก v0.3.0 ยังไม่ได้ hook `MainActivity.onNewIntent()`)*
-- **แตะทางลัด YTForge แล้วหน้าไม่เปิดทั้งที่เพิ่งสลับออกจาก YouTube?**  
-  ข้อจำกัดที่ทราบใน v0.3.0: ปัดปิด YouTube จากหน้า Recent Apps แล้วกดทางลัดอีกครั้ง (หรือใช้ปุ่มลอยซึ่งเปิดได้ทันทีแม้แอปทำงานอยู่) — วางแผนเพิ่ม `onNewIntent()` hook ใน `v0.3.1`
+  ใช้วิธีกดค้างไอคอนแอป YouTube → ทางลัด **YTForge** ได้เลย *(ใน `v0.3.1` แก้ hook `MainActivity.onNewIntent()` แล้ว เปิดได้ทันทีแม้ YouTube ยังเปิดอยู่เบื้องหลัง)*
+- **แตะทางลัด YTForge แล้วหน้าจะเปิดเลยไหมถ้า YouTube เปิดค้างอยู่?**  
+  ใน **`v0.3.1`** แก้ไขแล้วด้วย `MainActivity.onNewIntent()` hook — ไม่จำเป็นต้องปัดปิดแอปก่อนเหมือนใน `v0.3.0` *(ทดสอบสดบน MuMu ผ่าน 100% — ดูรายละเอียดใน [`docs/USER_QA_REPORT.md`](USER_QA_REPORT.md))*
 - **บนหน้า Home มีปุ่มลอยบังปกคลิป?**  
-  ใน `v0.3.0` ปุ่มลอยถูก **ปิดไว้เป็นค่าเริ่มต้น** แล้ว หากเผลอเปิด สามารถกดค้างที่ปุ่มลอยเพื่อซ่อน หรือเข้าไปปิดในหน้า YTForge ได้ทันที
+  ตั้งแต่ `v0.3.0` (รวม `v0.3.1`) ปุ่มลอยถูก **ปิดไว้เป็นค่าเริ่มต้น** แล้ว หากเผลอเปิด สามารถกดค้างที่ปุ่มลอยเพื่อซ่อน หรือเข้าไปปิดในหน้า YTForge ได้ทันที
 - **สั่ง `adb install` ลง vivo / OriginOS ไม่ผ่าน?**  
   ให้ใช้ `adb push <ไฟล์.apk> /sdcard/Download/` แล้วเปิดติดตั้งจากแอปจัดการไฟล์บนมือถือแทน
 - **ลืมวิธีเปิดแท็บปลั๊กอิน JS/WASM?**  

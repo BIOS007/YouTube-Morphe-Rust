@@ -1,7 +1,7 @@
 {
-  "created_at": "",
-  "description": "Companion Morphe Patch Source injecting the YTForge Rust Native Loader and QuickJS plugin runtime.",
-  "download_url": "",
+  "created_at": "2026-12-20T18:33:00Z",
+  "description": "YTForge v0.3.1: Companion Morphe Patch Source injecting the Rust Native Loader (QuickJS + wasmi), with warm-app MainActivity.onNewIntent() shortcut fix.",
+  "download_url": "https://github.com/BIOS007/YouTube-Morphe-Rust/releases/download/v0.3.1/patches-0.3.1.mpp",
   "signature_download_url": "",
-  "version": "0.3.0"
+  "version": "0.3.1"
 }

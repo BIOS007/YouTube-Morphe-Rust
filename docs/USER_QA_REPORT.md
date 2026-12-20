@@ -1,6 +1,6 @@
-# YTForge v0.3.0 — User QA & Measurement Report
+# YTForge v0.3.1 — User QA & Measurement Report
 
-> **Status**: `PASSED — VERIFIED LIVE ON MUMU (2026-12-21)` (0 test failures, 0 YTForge crashes, 0 Simple Mode jargon leaks; see Section 6 for known `v0.3.1` caveats)
+> **Status**: **PASSED** — Verified live on MuMu (`127.0.0.1:16416`, `2026-12-21`): `20/20` unit tests, `rz-bin` ELF/JNI audit, single-ABI `phone`/`mumu` + clean `21.51.370` patching, warm `onNewIntent()` shortcut popup, `settings_fragment_cairo.xml` live tap (after fixing `Shell$HomeActivity` trampoline drop), and Private GitHub repo/release `BIOS007/YouTube-Morphe-Rust` `v0.3.1`.
 
 ---
 
@@ -19,15 +19,24 @@
 
 ---
 
-## 2. Unit Tests & Build Artifacts (`v0.3.0`)
+## 2. Unit Tests & Build Artifacts (`v0.3.1`)
 
 ### `cargo test --workspace`
-- **Result**: **20 passed, 0 failed** (`ytforge-core`: 17, `ytforge-runtime`: 3, `ytforge-loader`: 0)
-- **Simple Mode test (no jargon, empty tabs)**: PASSED (`simple_mode_english_hides_tabs_and_jargon`, `simple_mode_thai_hides_tabs_and_jargon`, `simple_mode_inspector_stays_clean_with_back_button`)
-- **Developer Mode test (3 tabs)**: PASSED (`developer_mode_exposes_three_tabs_and_full_diagnostics_in_en_and_th`)
-- **TH / EN localization & config upgrade tests**: PASSED (`resolves_language_from_preference_and_device_locale`, `defaults_are_friendly_for_new_users`, `upgrades_v020_settings_json_cleanly`)
+- **v0.3.1 Result**: **20 passed, 0 failed** (`ytforge-core`: 17, `ytforge-runtime`: 3, `ytforge-loader`: 0) — Simple Mode EN/TH jargon-free checks, Developer Mode 3 tabs, TH/EN localization, and v0.2.0 config upgrade all passed.
+- *Prior v0.3.0 baseline*: **20 passed, 0 failed** (`ytforge-core`: 17, `ytforge-runtime`: 3, `ytforge-loader`: 0) — Simple Mode EN/TH jargon-free checks, Developer Mode 3 tabs, TH/EN localization, and v0.2.0 config upgrade all passed.
 
 ### Built Artifacts (`.\scripts\build-all.ps1 -GenerateList`)
+
+| Artifact | v0.2.0 Size (bytes) | v0.3.1 Size (bytes / MiB) | Delta vs v0.2.0 | SHA-256 |
+| --- | ---: | ---: | ---: | --- |
+| `libytforge.so` (`arm64-v8a`) | `7,093,088` | `5,479,488` (`5.23 MiB`) | **`-1,613,600 B` (`-22.75%`)** | `cc7eb36de6ba07b6fff4b9393e0a72c3a55f103e3bd76fdc0236f3246493e9e6` |
+| `libytforge.so` (`x86_64`) | `7,653,248` | `6,321,032` (`6.03 MiB`) | **`-1,332,216 B` (`-17.41%`)** | `e943d025696e1181217dbf9e6ed7733f775b91042b2bbc98cec054c9e44626b8` |
+| `patches-0.3.1.mpp` | `6,566,018` | `5,544,438` (`5.29 MiB`) | **`-1,021,580 B` (`-15.56%`)** | `ccf6881185e6d3581eff2c422c0088c1ca1ccb3f6901195481e97f6feb01dc27` |
+
+- `patches-list.json`: `3,754` bytes, `"version": "0.3.1"` | SHA-256 `881b84ca041c0d32e6d6c7a95eff506056a866ec92cf9cc80d477eded71fc83e`
+- `patches-bundle.json`: `381` bytes, `"version": "0.3.1"` | SHA-256 `9a8cda17f5ab1bb5e47b40bcbaa8344be4d1fa17a71f5ff1974298852b0760cf`
+
+*Prior v0.3.0 Artifact Baseline:*
 
 | Artifact | v0.2.0 Size (bytes) | v0.3.0 Size (bytes / MiB) | Delta vs v0.2.0 | SHA-256 |
 | --- | ---: | ---: | ---: | --- |
@@ -35,17 +44,25 @@
 | `libytforge.so` (`x86_64`) | `7,653,248` | `6,321,032` (`6.03 MiB`) | **`-1,332,216 B` (`-17.41%`)** | `5b54f896613c32bb5203d89a03037c9717d81920ebd107062d6a189e10893372` |
 | `patches-0.3.0.mpp` | `6,566,018` | `5,526,000` (`5.27 MiB`) | **`-1,040,018 B` (`-15.84%`)** | `0f5e78290eb3f682123a1283290287e8036e45f66ba01384af87f89721e15e68` |
 
-- `patches-list.json`: `3,754` bytes, `"version": "0.3.0"`
+- *v0.3.0* `patches-list.json`: `3,754` bytes, `"version": "0.3.0"`
 
 ### Binary Audit (`rz-bin`)
-- `rz-bin -l` `DT_NEEDED` (both ABIs): **PASS** — `libdl.so`, `libm.so`, `libc.so` only
-- `rz-bin -E` JNI exports (both ABIs): **PASS** — all 7 JNI exports present including `Java_app_ytforge_bridge_YtForgeNative_nativeSetLanguage`
+- **v0.3.1 Result**: **PASS** on both `arm64-v8a` and `x86_64` — `rz-bin -l` (`DT_NEEDED`) lists only `libdl.so`, `libm.so`, `libc.so`; `rz-bin -E` confirms all 7 JNI exports including `Java_app_ytforge_bridge_YtForgeNative_nativeSetLanguage`.
+- *Prior v0.3.0 baseline*: **PASS** on both ABIs — `DT_NEEDED` contained only `libdl.so`, `libm.so`, `libc.so`, and all 7 JNI exports were present.
 
 ---
 
 ## 3. One-Command Patcher Results (`scripts\patch-youtube.ps1`)
 
 Input base APK: `F:\Dowload\YouTube\YouTube-21.35.448-patches-2.6.0.apk` (`216.10 MiB` / `226,592,255` bytes)
+
+| Target | Output File | Output Size (MiB / bytes) | % Saved vs `222.75 MiB` (vs Input) | Patch Time | ZIP `lib/` ABIs Confirmed | SHA-256 |
+| --- | --- | ---: | ---: | ---: | --- | --- |
+| `-Target phone` (`arm64-v8a`) | `YouTube-21.35.448-ytforge-0.3.1-arm64-v8a.apk` | **`115.28 MiB`** (`120,877,878`) | **`-48.25%`** (`-46.65%` vs input) | `6.8 s` | `[arm64-v8a]` ONLY (`80.65 MiB` uncomp / `37.11 MiB` comp; `libytforge.so` `2,801,134 B` comp) | `e922a3ef6f890587097efe375009a03e826ceb9011a78604385cfa78af209e38` |
+| `-Target mumu` (`x86_64`) | `YouTube-21.35.448-ytforge-0.3.1-x86_64.apk` | **`117.49 MiB`** (`123,191,998`) | **`-47.26%`** (`-45.63%` vs input) | `6.9 s` | `[x86_64]` ONLY (`93.21 MiB` uncomp / `39.32 MiB` comp; `libytforge.so` `2,975,372 B` comp) | `dc50153778e04f6b4427840ffc76c2cd4bae0b8c4714ae764cd9ab2737c55f14` |
+| Clean `21.51.370` check (`arm64-v8a`) | `youtube-21.51.370-ytforge-0.3.1-check.apk` (scratch) | **`101.34 MiB`** (`106,264,127`) | — *(clean base, no morphe-patches)* | `5.6 s` | `[arm64-v8a]` ONLY (`79.17 MiB` uncomp / `36.23 MiB` comp; `libytforge.so` `2,801,134 B` comp) | `68b1289da85aa79b932f4bccc1526948ca84638a4eff5c6ffc3df5dae86b7772` |
+
+*Prior v0.3.0 Baseline:*
 
 | Target | Output File | Output Size (MiB / bytes) | % Saved vs `222.75 MiB` (vs Input) | Patch Time | ZIP `lib/` ABIs Confirmed | SHA-256 |
 | --- | --- | ---: | ---: | ---: | --- | --- |
@@ -56,7 +73,17 @@ Input base APK: `F:\Dowload\YouTube\YouTube-21.35.448-patches-2.6.0.apk` (`216.1
 
 ## 4. Live MuMu Runtime Verification (`127.0.0.1:16416`)
 
-Device: `ASUS_AI2205_A`, `x86_64`, `1280x720`, locale `en-US`, clean install (`/data/app/.../base.apk` `117M`, `lib/x86_64` `93M`).
+### `v0.3.1` Live Verification
+| Metric | v0.3.1 Measured (MuMu `x86_64`) | Result |
+| --- | --- | --- |
+| Logcat `YTForge` banner | `libytforge.so v0.3.1 init=true abi=x86_64 host=21.35.448 lang=en` | **PASS** (`11 ms` init: `01:45:04.786` → `04.797`; Android `COLD TotalTime: 1745 ms`) |
+| Crashes (`app.morphe.android.youtube`) | **`0`** (`FATAL EXCEPTION` / `UnsatisfiedLinkError` / `VerifyError` / `NoSuchMethodError` = none) | **PASS** |
+| First-launch Home screen | Floating Quick Button **OFF by default**, thumbnails unobstructed (`v031_home.png`) | **PASS** |
+| Warm-app `MainActivity.onNewIntent()` | `am start -a app.ytforge.ACTION_OPEN_SETTINGS -n app.morphe.android.youtube/.morphe_black_1` (NO force-stop): `Warning: Activity not started, intent has been delivered to currently running top-most instance.`, PID stayed **`31333 → 31333`**, Simple Mode dialog popped up immediately (`v031_warm_intent.png`) | **PASS** |
+| Simple Mode jargon scan (13 terms) | Warm popup: `[]` • Settings tap popup: `[]` (no tab bar, clean EN copy) | **PASS** |
+| `settings_fragment_cairo.xml` entry | `YTForge Settings & Plugins` visible at top of YouTube Settings (`v031_yt_settings.png`); tapping opens YTForge Simple Mode cleanly after fixing `Shell$HomeActivity` trampoline drop (`v031_yt_settings_opened.png`, PID stayed **`31333`**) | **PASS** |
+
+*Prior v0.3.0 Baseline (Device: `ASUS_AI2205_A`, `x86_64`, `1280x720`, locale `en-US`):*
 
 | Metric | v0.2.0 Baseline | v0.3.0 Measured | Notes |
 | --- | --- | --- | --- |
@@ -87,13 +114,15 @@ Device: `ASUS_AI2205_A`, `x86_64`, `1280x720`, locale `en-US`, clean install (`/
 
 ---
 
-## 6. Compatibility, Scope Notes & Known `v0.3.1` Caveats
+## 6. Compatibility, Scope Notes, `v0.3.1` Fixes & Private GitHub Repo
 
 - `MorpheApp/morphe-patches v2.6.0` supports up to YouTube `21.35.448` (fails on `21.51.370` at `SearchResultsListBottomPaddingFingerprint`).
 - `YTForge Rust Loader` patches both `21.51.370` and `app.morphe.android.youtube 21.35.448` cleanly.
 - Honest Rust scope: only the YTForge companion engine is Rust; ~95% of the YouTube UI/player remains Google Java/Kotlin + Litho + `libgoogle3.so`.
-- **Known Caveat (`v0.3.1`) — Warm `onNewIntent()`**: When YouTube is **already running**, sending `app.ytforge.ACTION_OPEN_SETTINGS` to `.morphe_black_1` delivers the intent to the existing top-most instance (`onNewIntent()`), and `YtForgeLoaderPatch.kt` currently only hooks `Application.onCreate()` (no `MainActivity.onNewIntent()` hook). Cold-launching the App Shortcut or tapping the floating pill works reliably; force-close YouTube first when reusing the shortcut on an already-open session.
-- **Not Live-Tested in v0.3.0**: The `res/xml/settings_fragment_cairo.xml` Settings entry was not live-tapped during this MuMu QA pass.
+- **Fixed in `v0.3.1` — Warm `onNewIntent()` & Active Launcher**: `YtForgeLoaderPatch.kt` now hooks `MainActivity.onNewIntent(Intent)` (in addition to `Application.onCreate()`) and calls `YtForgeBridge.onNewIntent(activity, intent)`, and `resolveActiveLauncher()` skips disabled icon aliases (`morphe_original_1` / `Icon1Activity`). **Live MuMu Result: PASS** — warm `am start -a app.ytforge.ACTION_OPEN_SETTINGS -n app.morphe.android.youtube/.morphe_black_1` delivered to running PID `31333` and opened YTForge Simple Mode immediately with `0` crashes and `0` jargon leaks.
+- **`settings_fragment_cairo.xml` Live Test (`v0.3.1`)**: **PASS** — `YTForge Settings & Plugins` appeared right at the top of YouTube Settings above `Morphe` / `Account` (`v031_yt_settings.png`). Initial QA tap caught a real `Shell$HomeActivity` trampoline drop (trampoline finished before the 350 ms delay); after updating `YtForgeBridge.java` to hold `pendingScreen` across trampolines and target `resumedActivity`, tapping `YTForge Settings & Plugins` opened YTForge Simple Mode cleanly (`v031_yt_settings_opened.png`, PID stayed `31333`, `0` crashes).
+- **Private GitHub Repository**: `https://github.com/BIOS007/YouTube-Morphe-Rust` is **Private** (only `BIOS007` can access). On Android Morphe Manager, download `patches-0.3.1.mpp` from GitHub Releases and **Local Import** it (เพื่อรับอัปเดตอัตโนมัติแบบ 1-tap URL ใน Morphe Manager ให้เปลี่ยน Repo เป็น Public ภายหลังได้). Note that `plugins/index.json` raw URLs (`raw.githubusercontent.com`) also require authentication while the repo remains Private.
+- **GitHub Release (`v0.3.1`)**: Visibility **`PRIVATE`** • Release URL: `https://github.com/BIOS007/YouTube-Morphe-Rust/releases/tag/v0.3.1` • Uploaded assets: `patches-0.3.1.mpp` (`5,544,438 B`, SHA-256 `ccf6881185e6d3581eff2c422c0088c1ca1ccb3f6901195481e97f6feb01dc27`), `patches-list.json` (`3,754 B`, SHA-256 `881b84ca041c0d32e6d6c7a95eff506056a866ec92cf9cc80d477eded71fc83e`), `patches-bundle.json` (`381 B`, SHA-256 `9a8cda17f5ab1bb5e47b40bcbaa8344be4d1fa17a71f5ff1974298852b0760cf`).
 
 ---
 
@@ -114,3 +143,7 @@ Device: `ASUS_AI2205_A`, `x86_64`, `1280x720`, locale `en-US`, clean install (`/
 | 11 | `C:\Users\Bi\.gemini\antigravity\brain\93799541-b01f-4bbe-a7eb-7501d885ccfa\09_dev_inspector_live.png` | Inspector LIVE OK with JS and WASM #1 |
 | 12 | `C:\Users\Bi\.gemini\antigravity\brain\93799541-b01f-4bbe-a7eb-7501d885ccfa\10_dev_inspector_cache.png` | Inspector CACHE HIT with JS and WASM #2 |
 | 13 | `C:\Users\Bi\.gemini\antigravity\brain\93799541-b01f-4bbe-a7eb-7501d885ccfa\11_dev_settings_diagnostics.png` | Developer Mode SQLite cache diagnostics card |
+| 14 | `C:\Users\Bi\.gemini\antigravity\brain\a12481de-86d6-490f-b584-538aa4d5f99e\v031_home.png` | `v0.3.1` clean Home screen, floating pill OFF by default |
+| 15 | `C:\Users\Bi\.gemini\antigravity\brain\a12481de-86d6-490f-b584-538aa4d5f99e\v031_warm_intent.png` | `v0.3.1` warm-app `onNewIntent()` shortcut test (**PASS**, PID `31333`, `0` jargon) |
+| 16 | `C:\Users\Bi\.gemini\antigravity\brain\a12481de-86d6-490f-b584-538aa4d5f99e\v031_yt_settings.png` | `v0.3.1` `YTForge Settings & Plugins` visible at top of YouTube Settings |
+| 17 | `C:\Users\Bi\.gemini\antigravity\brain\a12481de-86d6-490f-b584-538aa4d5f99e\v031_yt_settings_opened.png` | `v0.3.1` tapping `YTForge Settings & Plugins` opened YTForge Simple Mode (**PASS**, PID `31333`) |
