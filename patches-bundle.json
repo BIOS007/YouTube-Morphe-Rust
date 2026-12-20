@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-20T18:33:00Z",
-  "description": "YTForge v0.3.1: Companion Morphe Patch Source injecting the Rust Native Loader (QuickJS + wasmi), with warm-app MainActivity.onNewIntent() shortcut fix.",
-  "download_url": "https://github.com/BIOS007/YouTube-Morphe-Rust/releases/download/v0.3.1/patches-0.3.1.mpp",
+  "created_at": "2026-12-20T19:26:00Z",
+  "description": "YTForge v0.4.0: Public 1-tap Morphe source, Share-sheet YTForge Inspect (zero R8 fingerprints), friendly TH/EN YouTube Settings entry, plus APKM/APKS/XAPK auto-patch scripts.",
+  "download_url": "https://github.com/BIOS007/YouTube-Morphe-Rust/releases/download/v0.4.0/patches-0.4.0.mpp",
   "signature_download_url": "",
-  "version": "0.3.1"
+  "version": "0.4.0"
 }

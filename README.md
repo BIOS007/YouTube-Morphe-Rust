@@ -1,23 +1,23 @@
-# YouTube Morphe Rust (`YTForge v0.3.1`)
+# YouTube Morphe Rust (`YTForge v0.4.0`)
 
 Companion **Morphe Patch Source (`.mpp`)** + **Rust Native Loader (`libytforge.so`)** + **Hybrid Plugin Runtime (QuickJS `.js` + `wasmi 2.0` `.wasm`)** inspired by Sunbird's thin-patch / thick-runtime architecture.
 
-Pairs cleanly alongside **`MorpheApp/morphe-patches`** (official Morphe handles ads, GmsCore, and core YouTube mods up to `21.35.448`; `YTForge` adds the Rust companion engine, SQLite cache, DeArrow, Return YouTube Dislike, SponsorBlock, QuickJS + WebAssembly plugins, and a clean Rust-driven Settings UI).
+Pairs cleanly alongside **`MorpheApp/morphe-patches`** (official Morphe handles ads, GmsCore, and core YouTube mods up to `21.35.448` stable / `21.51.370` pre-release; `YTForge` adds the Rust companion engine, SQLite cache, DeArrow, Return YouTube Dislike, SponsorBlock, QuickJS + WebAssembly plugins, Share-sheet **YTForge Inspect**, and a clean Rust-driven Settings UI).
 
-> **Honest Scope Note:** In YouTube Morphe + YTForge, **only the YTForge companion engine** (DeArrow, RYD, SponsorBlock, SQLite cache, QuickJS, `wasmi`, UI-wire) runs in Rust (`10–19 ms` warm-DB cold-process init; `183 ms` first-run DB schema creation; instant SQLite cache hits). Roughly **95%** of the YouTube UI and player remains Google's Java/Kotlin + Litho + `libgoogle3.so`. If you want maximum size & RAM savings instead, see standalone **`RustForgeYT v1.2.0`** (`F:\Dowload\Project\YouTube-Rust-Client`: `7.94 MiB` APK, `112.3 MB PSS` RAM — **71.7% less** than official YouTube `21.51.370` at `397.5 MB PSS`).
+> **Honest Scope Note:** In YouTube Morphe + YTForge, **only the YTForge companion engine** (DeArrow, RYD, SponsorBlock, SQLite cache, QuickJS, `wasmi`, UI-wire) runs in Rust (`10–19 ms` warm-DB cold-process init; `11 ms` on `iQOO Z9 Turbo` Android `16`; `183 ms` first-run DB schema creation; instant SQLite cache hits). Roughly **95%** of the YouTube UI and player remains Google's Java/Kotlin + Litho + `libgoogle3.so`. If you want maximum size & RAM savings instead, see standalone **`RustForgeYT v1.2.0`** (`F:\Dowload\Project\YouTube-Rust-Client`: `7.94 MiB` APK, `112.3 MB PSS` RAM — **71.7% less** than official YouTube `21.51.370` at `397.5 MB PSS`).
 
-## What's New in `v0.3.1`
+## What's New in `v0.4.0`
 
-- **Fixed Warm-App `onNewIntent()` Shortcut**: `YtForgeLoaderPatch.kt` now hooks `MainActivity.onNewIntent(Intent)` alongside `Application.onCreate()` and forwards intents to `YtForgeBridge.onNewIntent(activity, intent)`, so `app.ytforge.ACTION_OPEN_SETTINGS` opens YTForge even while YouTube is already open in the foreground/background.
-- **Private GitHub Release Metadata**: Updated `patches-bundle.json` (`created_at`, `download_url`, `version: "0.3.1"`) and `plugins/index.json` raw URLs for `https://github.com/BIOS007/YouTube-Morphe-Rust` (**Private** repository).
-- **Verified `v0.3.1` Release & Artifacts**: Private repo [`BIOS007/YouTube-Morphe-Rust`](https://github.com/BIOS007/YouTube-Morphe-Rust) • Release [`v0.3.1`](https://github.com/BIOS007/YouTube-Morphe-Rust/releases/tag/v0.3.1) • `patches-0.3.1.mpp` **`5,544,438 B` (`5.29 MiB`, `-15.56%` vs v0.2.0)** `SHA-256: ccf6881185e6d3581eff2c422c0088c1ca1ccb3f6901195481e97f6feb01dc27` • `arm64-v8a/libytforge.so` **`5.23 MiB`** (`5,479,488 B`) / `x86_64/libytforge.so` **`6.03 MiB`** (`6,321,032 B`) • Single-ABI APKs: `phone` **`115.28 MiB`** (`-48.25%` vs v0.2.0) / `mumu` **`117.49 MiB`** (`-47.26%`) • Live MuMu QA **PASSED** (warm `onNewIntent()` popup **PASS**, `settings_fragment_cairo.xml` `YTForge Settings & Plugins` visible & tap **PASS** after fixing `Shell$HomeActivity` trampoline drop, `0` crashes, `0` Simple Mode jargon leaks).
+- **Public Repo & 1-Tap Morphe Manager Updates**: [`BIOS007/YouTube-Morphe-Rust`](https://github.com/BIOS007/YouTube-Morphe-Rust) is now **`PUBLIC`** — add `https://github.com/BIOS007/YouTube-Morphe-Rust` directly in Morphe Manager for automatic updates and unauthenticated `raw.githubusercontent.com` plugin registry fetches.
+- **Share-Sheet `YTForge Inspect` (`YtForgeShareActivity`)**: Share any YouTube video → **YTForge Inspect** to trigger Rust DeArrow/RYD/SponsorBlock + QuickJS/`wasmi` plugin lookups and open the Inspector overlay with **zero fragile R8 fingerprints**.
+- **Friendly TH/EN YouTube Settings Entry**: `settings_fragment_cairo.xml` now shows plain jargon-free copy (`YTForge` — `ชื่อคลิป ยอด Dislike & สปอนเซอร์ · Cleaner titles, Dislikes & Sponsors`).
+- **APKM/APKS/XAPK Auto-Patch System**: `scripts/patch-youtube.ps1` + `scripts/watch-and-patch.ps1` support `.apk/.apkm/.apks/.xapk`, auto-stack `MorpheApp/morphe-patches` (auto `--prerelease` for `> 21.35.448`), enforce `GmsCore support` safety gate, and support Windows Task Scheduler (`YTForge Auto-Patch`, daily `09:00`).
 
-## Repository Visibility (Private)
+## Repository Visibility (Public)
 
-`https://github.com/BIOS007/YouTube-Morphe-Rust` is a **Private** repository (only **`BIOS007`** can access).
-- **Android Morphe Manager**: Log in as `BIOS007`, download **`patches-0.3.1.mpp`** from GitHub Releases, and import it locally (**Local Import**). Do not select `-javadoc.mpp` or `-sources.mpp`.
-- **1-Tap Auto-Update (Optional Later)**: Switch repository visibility from **Private → Public** in GitHub Settings if you later want Morphe Manager URL auto-updates and unauthenticated `raw.githubusercontent.com` plugin registry fetches.
-- **ไทย (ย่อ)**: Repo นี้เป็น **Private** (เข้าถึงได้เฉพาะบัญชี `BIOS007`) บนมือถือให้โหลด `patches-0.3.1.mpp` จาก GitHub Releases แล้วนำเข้าแบบ Local ใน Morphe Manager หากอยากใช้ลิงก์อัปเดตอัตโนมัติในอนาคตค่อยเปลี่ยนเป็น Public ภายหลัง
+`https://github.com/BIOS007/YouTube-Morphe-Rust` is **`PUBLIC`**!
+- **Android Morphe Manager (1-Tap Auto-Update)**: Add GitHub source `https://github.com/BIOS007/YouTube-Morphe-Rust` alongside **`MorpheApp/morphe-patches`** (never select `YTForge` alone on stock `com.google.android.youtube`!).
+- **ไทย (ย่อ)**: Repo เปิดเป็น **Public** แล้ว! ในแอป Morphe Manager สามารถใส่ลิงก์ `https://github.com/BIOS007/YouTube-Morphe-Rust` เพื่ออัปเดตอัตโนมัติได้เลย (อย่าลืมเลือกคู่กับ `MorpheApp/morphe-patches` เสมอน้า)
 
 ## Highlights from `v0.3.0`
 

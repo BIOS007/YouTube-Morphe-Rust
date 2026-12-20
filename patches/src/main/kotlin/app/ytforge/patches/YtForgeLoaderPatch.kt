@@ -181,7 +181,43 @@ val ytForgeLoaderPatch = patch(
 
     finalize {
         runCatching {
-            val launcher = document("AndroidManifest.xml").use { m -> resolveActiveLauncher(m) }
+            val launcher = document("AndroidManifest.xml").use { m ->
+                // Register idempotent Share-sheet target ("YTForge Inspect") for zero-fingerprint video lookups.
+                val appEl = m.getElementsByTagName("application").item(0) as? Element
+                if (appEl != null) {
+                    var hasShare = false
+                    val acts = appEl.getElementsByTagName("activity")
+                    for (i in 0 until acts.length) {
+                        val el = acts.item(i) as? Element ?: continue
+                        if (el.getAttribute("android:name") == "app.ytforge.bridge.YtForgeShareActivity") {
+                            hasShare = true
+                            break
+                        }
+                    }
+                    if (!hasShare) {
+                        val shareAct = m.createElement("activity")
+                        shareAct.setAttribute("android:name", "app.ytforge.bridge.YtForgeShareActivity")
+                        shareAct.setAttribute("android:label", "YTForge Inspect")
+                        shareAct.setAttribute("android:exported", "true")
+                        shareAct.setAttribute("android:excludeFromRecents", "true")
+                        shareAct.setAttribute("android:noHistory", "true")
+                        shareAct.setAttribute("android:theme", "@android:style/Theme.Translucent.NoTitleBar")
+                        val filter = m.createElement("intent-filter")
+                        val action = m.createElement("action")
+                        action.setAttribute("android:name", "android.intent.action.SEND")
+                        val cat = m.createElement("category")
+                        cat.setAttribute("android:name", "android.intent.category.DEFAULT")
+                        val data = m.createElement("data")
+                        data.setAttribute("android:mimeType", "text/plain")
+                        filter.appendChild(action)
+                        filter.appendChild(cat)
+                        filter.appendChild(data)
+                        shareAct.appendChild(filter)
+                        appEl.appendChild(shareAct)
+                    }
+                }
+                resolveActiveLauncher(m)
+            }
             val pkgName = launcher.packageName
             val launcherClass = launcher.componentName
             if (pkgName.isBlank()) return@runCatching
@@ -201,10 +237,10 @@ val ytForgeLoaderPatch = patch(
 
                 val pref = existingPref ?: d.createElement("Preference")
                 pref.setAttribute("android:key", "ytforge_settings")
-                pref.setAttribute("android:title", "YTForge Settings & Plugins")
+                pref.setAttribute("android:title", "YTForge")
                 pref.setAttribute(
                     "android:summary",
-                    "Rust runtime, QuickJS plugins, DeArrow, RYD, SponsorBlock"
+                    "ชื่อคลิป ยอด Dislike & สปอนเซอร์ · Cleaner titles, Dislikes & Sponsors"
                 )
 
                 val existingIntent = pref.getElementsByTagName("intent").item(0) as? Element

@@ -2,8 +2,10 @@
 
 คู่มือนี้อธิบายวิธีแพตช์และใช้งาน **YouTube Morphe + YTForge v0.3.1** ทั้งบนคอม (Windows) และบนมือถือ Android แบบไม่ต้องงงศัพท์เทคนิค พร้อมบอกความจริงเรื่องขนาดไฟล์, RAM, และความเร็วแบบตรงไปตรงมา
 
-> **Repo ส่วนตัว (Private Repository):** ซอร์สโค้ดและไฟล์ Release อยู่ที่ `https://github.com/BIOS007/YouTube-Morphe-Rust` ซึ่งเป็น **Private Repo** (มีเพียงบัญชี **`BIOS007`** ที่เข้าถึงได้)  
-> - **หน้า GitHub Release `v0.3.1`**: `https://github.com/BIOS007/YouTube-Morphe-Rust/releases/tag/v0.3.1` *(ต้องล็อกอินบัญชี `BIOS007` เพราะเป็น Private Repo)*
+> **Public Repository:** ซอร์สโค้ดและไฟล์ Release อยู่ที่ `https://github.com/BIOS007/YouTube-Morphe-Rust` (เปิดเป็น **Public** แล้ว!)  
+> - **ใส่ URL ใน Morphe Manager บนมือถือเพื่ออัปเดตอัตโนมัติได้เลย:** `https://github.com/BIOS007/YouTube-Morphe-Rust`  
+> - **Release ล่าสุด `v0.4.0`**: `https://github.com/BIOS007/YouTube-Morphe-Rust/releases/tag/v0.4.0` *(เพิ่ม Share Sheet `YTForge Inspect`, เมนูตั้งค่าไทย/อังกฤษไร้ศัพท์เทคนิค, และเปิด Repo Public)*
+> - **Windows Task Scheduler:** ตั้งงาน **`YTForge Auto-Patch`** รัน `watch-and-patch.ps1 -Target phone -Once` ทุกวันเวลา `09:00` ไว้แล้ว!
 
 ---
 
