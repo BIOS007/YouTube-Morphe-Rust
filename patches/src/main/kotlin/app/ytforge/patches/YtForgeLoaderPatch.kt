@@ -25,11 +25,10 @@ private val LOADER_RESOURCES = mapOf(
 @Suppress("unused")
 val ytForgeLoaderPatch = patch(
     name = "YTForge Rust Loader",
-    description = "Injects libytforge.so (arm64-v8a + x86_64), QuickJS plugin runtime, DeArrow, RYD, SponsorBlock, SQLite cache, and Rust-driven settings UI. Safe to pair with MorpheApp/morphe-patches.",
+    description = "Injects libytforge.so (arm64-v8a + x86_64), QuickJS/wasmi plugins, DeArrow, RYD, SponsorBlock, SQLite cache, and Share-sheet YTForge Inspect. Target app.morphe.android.youtube ONLY (requires MorpheApp/morphe-patches GmsCore support — do not patch stock com.google.android.youtube alone).",
     default = true,
 ) {
     compatibleWith(
-        Constants.COMPATIBILITY_YOUTUBE,
         Constants.COMPATIBILITY_YOUTUBE_MORPHE,
     )
 
@@ -180,6 +179,14 @@ val ytForgeLoaderPatch = patch(
     }
 
     finalize {
+        val finalPkg = document("AndroidManifest.xml").use { m ->
+            m.documentElement?.getAttribute("package").orEmpty()
+        }
+        if (finalPkg == "com.google.android.youtube") {
+            throw PatchException(
+                "YTForge refuses to patch standalone com.google.android.youtube without GmsCore support (causes FATAL EXCEPTION: DG / PackageVerificationRslt: not allowed). Patch app.morphe.android.youtube or pair with MorpheApp/morphe-patches first."
+            )
+        }
         runCatching {
             val launcher = document("AndroidManifest.xml").use { m ->
                 // Register idempotent Share-sheet target ("YTForge Inspect") for zero-fingerprint video lookups.

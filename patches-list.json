@@ -1,45 +1,13 @@
 {
   "NOTE": "Generated automatically by ./gradlew generatePatchesList.",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "patches": [
     {
       "name": "YTForge Rust Loader",
-      "description": "Injects libytforge.so (arm64-v8a + x86_64), QuickJS plugin runtime, DeArrow, RYD, SponsorBlock, SQLite cache, and Rust-driven settings UI. Safe to pair with MorpheApp/morphe-patches.",
+      "description": "Injects libytforge.so (arm64-v8a + x86_64), QuickJS/wasmi plugins, DeArrow, RYD, SponsorBlock, SQLite cache, and Share-sheet YTForge Inspect. Target app.morphe.android.youtube ONLY (requires MorpheApp/morphe-patches GmsCore support — do not patch stock com.google.android.youtube alone).",
       "default": true,
       "category": null,
       "compatiblePackages": [
-        {
-          "packageName": "com.google.android.youtube",
-          "name": "YouTube",
-          "description": null,
-          "apkFileType": "APK",
-          "appIconColor": "#FF0000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": null,
-              "versionCodes": null,
-              "isExperimental": true,
-              "minSdk": null,
-              "description": null
-            },
-            {
-              "version": "21.51.370",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": null,
-              "description": null
-            },
-            {
-              "version": "21.35.448",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": null,
-              "description": null
-            }
-          ]
-        },
         {
           "packageName": "app.morphe.android.youtube",
           "name": "YouTube Morphe",

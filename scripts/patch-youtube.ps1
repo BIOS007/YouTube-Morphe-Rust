@@ -454,24 +454,61 @@ if ($StripAbi -ne "") {
 Write-Host ""
 
 Write-Host "==> กำลังรัน morphe-desktop patch..." -ForegroundColor Cyan
-$PatchExit = Invoke-MorphePatch -JavaExe $JavaExe -MorpheJar $MorpheJar -InputFile $ApkPath `
-    -OutputFile $OutApk -YtForgeMpp $MppPath -StripAbi $StripAbi `
-    -StackMorphe $StackMorphe -MorpheSrc $MorpheSource -UsePrerelease $UsePrerelease -ReportFile $ReportPath
+$TempMorpheApk = $null
+$TempMorpheReport = $null
+if ($StackMorphe) {
+    # 2-step pipeline required because YTForge v0.4.1+ targets app.morphe.android.youtube ONLY
+    # (prevents accidental standalone com.google.android.youtube patching without GmsCore support).
+    $TempMorpheApk = Join-Path $env:TEMP ("ytforge-step1-morphe-" + [guid]::NewGuid().ToString("N") + ".apk")
+    $TempMorpheReport = Join-Path $env:TEMP ("ytforge-step1-report-" + [guid]::NewGuid().ToString("N") + ".json")
 
-# Auto-fallback from stable -> prerelease once if stock YouTube failed
-if ($PatchExit -ne 0 -and $StackMorphe -and -not $UsePrerelease -and -not $StableOnly) {
-    Write-Host ""
-    Write-Host "  [แจ้งเตือน] Morphe stable แพตช์ v$VerLabel ไม่ผ่าน -> กำลังลองใหม่อีกครั้งด้วย --prerelease..." -ForegroundColor Yellow
-    $UsePrerelease = $true
-    $MorpheTag = "-morphe-dev"
-    $OutApkName = "YouTube-$VerLabel$MorpheTag-ytforge-$MppVersion-$AbiLabel.apk"
-    $OutApk = Join-Path $OutDir $OutApkName
-    if ($KeepReport) {
-        $ReportPath = Join-Path $OutDir ("YouTube-$VerLabel$MorpheTag-ytforge-$MppVersion-$AbiLabel.report.json")
+    Write-Host "  [ขั้น 1/2] แพตช์ด้วย MorpheApp/morphe-patches (GmsCore support)..." -ForegroundColor Cyan
+    $step1Args = @("-jar", $MorpheJar, "patch", "-f", "-p", $MorpheSource)
+    if ($UsePrerelease) { $step1Args += "--prerelease" }
+    if ($StripAbi -ne "") { $step1Args += @("--striplibs", $StripAbi) }
+    $step1Args += @("-r", $TempMorpheReport, "-o", $TempMorpheApk, $ApkPath)
+    & $JavaExe @step1Args | Out-Host
+    $Step1Exit = [int]$LASTEXITCODE
+
+    if ($Step1Exit -ne 0 -and -not $UsePrerelease -and -not $StableOnly) {
+        Write-Host "  [แจ้งเตือน] Morphe stable แพตช์ v$VerLabel ไม่ผ่าน -> ลองใหม่อีกครั้งด้วย --prerelease..." -ForegroundColor Yellow
+        $UsePrerelease = $true
+        $MorpheTag = "-morphe-dev"
+        $OutApkName = "YouTube-$VerLabel$MorpheTag-ytforge-$MppVersion-$AbiLabel.apk"
+        $OutApk = Join-Path $OutDir $OutApkName
+        if ($KeepReport) {
+            $ReportPath = Join-Path $OutDir ("YouTube-$VerLabel$MorpheTag-ytforge-$MppVersion-$AbiLabel.report.json")
+        }
+        $step1Args = @("-jar", $MorpheJar, "patch", "-f", "-p", $MorpheSource, "--prerelease")
+        if ($StripAbi -ne "") { $step1Args += @("--striplibs", $StripAbi) }
+        $step1Args += @("-r", $TempMorpheReport, "-o", $TempMorpheApk, $ApkPath)
+        & $JavaExe @step1Args | Out-Host
+        $Step1Exit = [int]$LASTEXITCODE
     }
+
+    if ($Step1Exit -ne 0 -or -not (Test-Path -LiteralPath $TempMorpheApk)) {
+        throw "ขั้น 1/2 (MorpheApp/morphe-patches) ล้มเหลว (exit code: $Step1Exit)"
+    }
+    if (Test-Path -LiteralPath $TempMorpheReport) {
+        $Step1Rep = Get-Content -LiteralPath $TempMorpheReport -Raw | ConvertFrom-Json
+        $Step1Applied = @($Step1Rep.appliedPatches)
+        $Step1Failed = @($Step1Rep.failedPatches)
+        if (-not $Step1Rep.success -or $Step1Failed.Count -gt 0 -or ($Step1Applied -notcontains "GmsCore support")) {
+            throw "ความปลอดภัยขั้น 1/2: Morphe ล้มเหลวหรือไม่มี GmsCore support (applied=$($Step1Applied.Count), failed=$($Step1Failed.Count))"
+        }
+        Write-Host "  [ขั้น 1/2] ผ่าน! (Morphe applied=$($Step1Applied.Count), GmsCore support=OK)" -ForegroundColor Green
+        Remove-Item -LiteralPath $TempMorpheReport -Force -ErrorAction SilentlyContinue
+    }
+
+    Write-Host "  [ขั้น 2/2] ซ้อนทับ YTForge v$MppVersion ลง app.morphe.android.youtube..." -ForegroundColor Cyan
+    $PatchExit = Invoke-MorphePatch -JavaExe $JavaExe -MorpheJar $MorpheJar -InputFile $TempMorpheApk `
+        -OutputFile $OutApk -YtForgeMpp $MppPath -StripAbi $StripAbi `
+        -StackMorphe $false -MorpheSrc $MorpheSource -UsePrerelease $false -ReportFile $ReportPath
+    Remove-Item -LiteralPath $TempMorpheApk -Force -ErrorAction SilentlyContinue
+} else {
     $PatchExit = Invoke-MorphePatch -JavaExe $JavaExe -MorpheJar $MorpheJar -InputFile $ApkPath `
         -OutputFile $OutApk -YtForgeMpp $MppPath -StripAbi $StripAbi `
-        -StackMorphe $true -MorpheSrc $MorpheSource -UsePrerelease $true -ReportFile $ReportPath
+        -StackMorphe $false -MorpheSrc $MorpheSource -UsePrerelease $false -ReportFile $ReportPath
 }
 
 if ($PatchExit -ne 0) {
@@ -481,22 +518,19 @@ if (-not (Test-Path -LiteralPath $OutApk)) {
     throw "ไม่พบไฟล์ผลลัพธ์หลังแพตช์เสร็จ: $OutApk"
 }
 
-# --- Verify JSON Report (Safety Gate against missing GmsCore support) ---
+# --- Verify JSON Report (Safety Gate) ---
 if (Test-Path -LiteralPath $ReportPath) {
     $Report = Get-Content -LiteralPath $ReportPath -Raw | ConvertFrom-Json
     $Applied = @($Report.appliedPatches)
     $Failed = @($Report.failedPatches)
     Write-Host ""
-    Write-Host "  ผลรายงานแพตช์: success=$($Report.success) | applied=$($Applied.Count) | failed=$($Failed.Count)" -ForegroundColor Cyan
+    Write-Host "  ผลรายงานแพตช์ (YTForge): success=$($Report.success) | applied=$($Applied.Count) | failed=$($Failed.Count)" -ForegroundColor Cyan
 
     if (-not $Report.success -or $Failed.Count -gt 0) {
         throw "มีแพตช์ที่ล้มเหลว ($($Failed.Count) รายการ) กรุณาตรวจสอบไฟล์รายงาน: $ReportPath"
     }
     if ($Applied -notcontains "YTForge Rust Loader") {
         throw "ไม่พบ 'YTForge Rust Loader' ในรายการแพตช์ที่ทำงาน! ดูรายงาน: $ReportPath"
-    }
-    if ($StackMorphe -and ($Applied -notcontains "GmsCore support")) {
-        throw "ความปลอดภัย: ไม่พบ 'GmsCore support' สำหรับ com.google.android.youtube — ยกเลิกเพื่อป้องกันแอปเด้ง (FATAL EXCEPTION: DG)"
     }
     if (-not $KeepReport) {
         Remove-Item -LiteralPath $ReportPath -Force -ErrorAction SilentlyContinue
