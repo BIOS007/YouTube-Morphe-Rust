@@ -11,10 +11,12 @@ object Constants {
         apkFileType = ApkFileType.APK,
         appIconColor = 0xFF0000,
         targets = listOf(
-            // Flexible wildcard target so the thin Application.onCreate loader survives YouTube updates
-            AppTarget(version = null, isExperimental = true),
-            AppTarget(version = "21.51.370"),
+            // Matches MorpheApp/morphe-patches v2.7.0 recommended + experimental YouTube targets
             AppTarget(version = "21.35.448"),
+            AppTarget(version = "21.50.524", isExperimental = true),
+            AppTarget(version = "21.49.128", isExperimental = true),
+            AppTarget(version = "21.47.485", isExperimental = true),
+            AppTarget(version = "21.51.370", isExperimental = true),
         ),
     )
 

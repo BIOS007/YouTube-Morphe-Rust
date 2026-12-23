@@ -25,10 +25,11 @@ private val LOADER_RESOURCES = mapOf(
 @Suppress("unused")
 val ytForgeLoaderPatch = patch(
     name = "YTForge Rust Loader",
-    description = "Injects libytforge.so (arm64-v8a + x86_64), QuickJS/wasmi plugins, DeArrow, RYD, SponsorBlock, SQLite cache, and Share-sheet YTForge Inspect. Target app.morphe.android.youtube ONLY (requires MorpheApp/morphe-patches GmsCore support — do not patch stock com.google.android.youtube alone).",
+    description = "Injects libytforge.so (arm64-v8a + x86_64), QuickJS/wasmi plugins, DeArrow, RYD, SponsorBlock, SQLite cache, and Share-sheet YTForge Inspect. Bundled with MorpheApp/morphe-patches v2.7.0 (includes GmsCore support).",
     default = true,
 ) {
     compatibleWith(
+        Constants.COMPATIBILITY_YOUTUBE,
         Constants.COMPATIBILITY_YOUTUBE_MORPHE,
     )
 
