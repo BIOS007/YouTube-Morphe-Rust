@@ -14,17 +14,26 @@ pub const DEARROW_THUMBNAIL_BASE_URL: &str = "https://dearrow-thumb.ajay.app/api
 
 pub const DEFAULT_HTTP_TIMEOUT_MS: u64 = 10_000;
 pub const DEFAULT_CONNECT_TIMEOUT_MS: u64 = 7_000;
+pub const DEFAULT_DEARROW_TIMEOUT_MS: u64 = 4_000;
+pub const DEFAULT_RYD_TIMEOUT_MS: u64 = 5_000;
+pub const DEFAULT_SPONSORBLOCK_TIMEOUT_MS: u64 = 5_000;
+pub const DEFAULT_MAX_BATCH_SIZE: usize = 20;
 
 pub const DEFAULT_DEARROW_TTL_SECS: i64 = 3_600;
 pub const DEFAULT_RYD_TTL_SECS: i64 = 1_800;
 pub const DEFAULT_SPONSORBLOCK_TTL_SECS: i64 = 1_800;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AppConfig {
     pub sponsorblock_base_url: String,
     pub ryd_base_url: String,
     pub http_timeout_ms: u64,
     pub connect_timeout_ms: u64,
+    pub dearrow_timeout_ms: u64,
+    pub ryd_timeout_ms: u64,
+    pub sponsorblock_timeout_ms: u64,
+    pub max_batch_size: usize,
     /// Never hardcoded or fabricated; always optional.
     pub innertube_api_key: Option<String>,
     /// Never hardcoded or fabricated; always optional.
@@ -38,6 +47,10 @@ impl Default for AppConfig {
             ryd_base_url: RYD_BASE_URL.to_string(),
             http_timeout_ms: DEFAULT_HTTP_TIMEOUT_MS,
             connect_timeout_ms: DEFAULT_CONNECT_TIMEOUT_MS,
+            dearrow_timeout_ms: DEFAULT_DEARROW_TIMEOUT_MS,
+            ryd_timeout_ms: DEFAULT_RYD_TIMEOUT_MS,
+            sponsorblock_timeout_ms: DEFAULT_SPONSORBLOCK_TIMEOUT_MS,
+            max_batch_size: DEFAULT_MAX_BATCH_SIZE,
             innertube_api_key: None,
             po_token: None,
         }
@@ -54,6 +67,8 @@ pub struct UserSettings {
     pub floating_pill_x: i32,
     pub floating_pill_y: i32,
     pub developer_mode: bool,
+    /// Developer Mode toggle: enables the extensible Rust Response/Metadata Filter Pipeline.
+    pub filter_pipeline_enabled: bool,
     /// `"auto"` (follow device locale), `"th"`, or `"en"`.
     pub language: String,
     pub registry_url: String,
@@ -71,6 +86,7 @@ impl Default for UserSettings {
             floating_pill_x: 24,
             floating_pill_y: 260,
             developer_mode: false,
+            filter_pipeline_enabled: false,
             language: "auto".to_string(),
             registry_url: String::new(),
             sponsorblock_categories: vec![

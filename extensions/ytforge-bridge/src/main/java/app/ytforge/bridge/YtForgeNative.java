@@ -45,5 +45,24 @@ public final class YtForgeNative {
 
     public static native String nativeLookupVideo(String videoIdOrUrl);
 
+    /**
+     * Coarse-grained batched enrichment entrypoint: accepts a JSON array of video IDs/URLs
+     * (or comma/newline-separated list) and returns a compact serialized JSON batch payload
+     * backed by Rust's pooled async HTTP client, SQLite TTL cache, and active plugin hooks.
+     */
+    public static native String nativeLookupVideosBatch(String videoIdsJson);
+
+    public static String lookupVideosBatchSafe(String videoIdsJson) {
+        if (!loaded || videoIdsJson == null || videoIdsJson.isEmpty()) {
+            return "{\"items\":[],\"deduplicated_count\":0,\"cache_hit_videos\":0,\"errors\":[]}";
+        }
+        try {
+            String out = nativeLookupVideosBatch(videoIdsJson);
+            return out != null ? out : "{\"items\":[],\"deduplicated_count\":0,\"cache_hit_videos\":0,\"errors\":[]}";
+        } catch (Throwable t) {
+            return "{\"items\":[],\"deduplicated_count\":0,\"cache_hit_videos\":0,\"errors\":[]}";
+        }
+    }
+
     public static native boolean nativeGetFloatingPillEnabled();
 }

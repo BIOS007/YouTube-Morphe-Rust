@@ -365,6 +365,22 @@ pub fn build_settings_screen(
                         },
                         checked: settings.sponsorblock_enabled,
                     },
+                    UiNode::Toggle {
+                        id: "toggle_filter_pipeline".into(),
+                        label: pick(
+                            th,
+                            "Metadata Filter Pipeline",
+                            "Metadata Filter Pipeline",
+                        )
+                        .into(),
+                        description: pick(
+                            th,
+                            "เปิดใช้ท่อกรองข้อมูลเมตาแบบ Rust (ทำความสะอาดชื่อ/ช่วงสปอนเซอร์ และรองรับปลั๊กอินกรองในอนาคต)",
+                            "Enable extensible Rust metadata filter pipeline (sanitizes titles/segments and prepares InnerTube filter hooks)",
+                        )
+                        .into(),
+                        checked: settings.filter_pipeline_enabled,
+                    },
                 ],
             },
             UiSection {

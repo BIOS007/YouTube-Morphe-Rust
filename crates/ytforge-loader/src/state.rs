@@ -7,13 +7,12 @@ use std::sync::{Arc, Mutex, OnceLock};
 use serde::Serialize;
 use tokio::runtime::Runtime;
 use ytforge_core::cache::CacheStore;
-use ytforge_core::config::{
-    AppConfig, UserSettings, DEFAULT_DEARROW_TTL_SECS, DEFAULT_RYD_TTL_SECS,
-    DEFAULT_SPONSORBLOCK_TTL_SECS,
-};
-use ytforge_core::integrations::dearrow::{DeArrowBranding, DeArrowClient};
-use ytforge_core::integrations::ryd::{RydClient, RydVotes};
-use ytforge_core::integrations::sponsorblock::{SponsorBlockClient, SponsorSegment};
+use ytforge_core::config::{AppConfig, UserSettings};
+use ytforge_core::fetcher::UnifiedFetcher;
+use ytforge_core::integrations::dearrow::DeArrowBranding;
+use ytforge_core::integrations::ryd::RydVotes;
+use ytforge_core::integrations::sponsorblock::SponsorSegment;
+use ytforge_core::pipeline::EnrichedVideo;
 use ytforge_core::registry::{
     compatible_entries, download_verified_plugin, download_verified_plugin_bytes,
     fetch_registry_index,
@@ -33,8 +32,18 @@ pub struct LookupBundle {
     pub dearrow: Option<DeArrowBranding>,
     pub ryd: Option<RydVotes>,
     pub sponsorblock: Vec<SponsorSegment>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub filter_tags: Vec<String>,
     pub plugin_notes: Vec<String>,
     pub toast: Option<String>,
+    pub errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BatchLookupBundle {
+    pub items: Vec<LookupBundle>,
+    pub deduplicated_count: usize,
+    pub cache_hit_videos: usize,
     pub errors: Vec<String>,
 }
 
@@ -56,9 +65,7 @@ pub struct YtForgeState {
     host_version: String,
     rt: Runtime,
     cache: Arc<CacheStore>,
-    dearrow: DeArrowClient,
-    ryd: RydClient,
-    sponsorblock: SponsorBlockClient,
+    fetcher: UnifiedFetcher,
     inner: Mutex<MutableState>,
 }
 
@@ -125,9 +132,7 @@ impl YtForgeState {
 
         let cache = Arc::new(CacheStore::open(&cache_path).map_err(|e| format!("sqlite open: {e}"))?);
         let cfg = AppConfig::default();
-        let dearrow = DeArrowClient::new(&cfg).map_err(|e| e.to_string())?;
-        let ryd = RydClient::new(&cfg).map_err(|e| e.to_string())?;
-        let sponsorblock = SponsorBlockClient::new(&cfg).map_err(|e| e.to_string())?;
+        let fetcher = UnifiedFetcher::new(cfg, Arc::clone(&cache)).map_err(|e| e.to_string())?;
         let rt = Runtime::new().map_err(|e| format!("tokio init: {e}"))?;
 
         let settings = load_settings(&settings_path);
@@ -141,9 +146,7 @@ impl YtForgeState {
             host_version,
             rt,
             cache,
-            dearrow,
-            ryd,
-            sponsorblock,
+            fetcher,
             inner: Mutex::new(MutableState {
                 settings,
                 device_lang: "en".into(),
@@ -262,104 +265,20 @@ impl YtForgeState {
         }
     }
 
-    pub fn lookup_video(&self, raw_input: &str) -> LookupBundle {
-        let video_id = extract_video_id(raw_input);
-        let settings = self
-            .inner
-            .lock()
-            .map(|g| g.settings.clone())
-            .unwrap_or_default();
-
+    fn enrich_to_lookup_bundle(&self, enriched: EnrichedVideo) -> LookupBundle {
         let mut bundle = LookupBundle {
-            video_id: video_id.clone(),
-            cache_hits: Vec::new(),
-            dearrow: None,
-            ryd: None,
-            sponsorblock: Vec::new(),
+            video_id: enriched.video_id,
+            cache_hits: enriched.cache_hits,
+            dearrow: enriched.dearrow,
+            ryd: enriched.ryd,
+            sponsorblock: enriched.sponsorblock,
+            filter_tags: enriched.filter_tags,
             plugin_notes: Vec::new(),
             toast: None,
-            errors: Vec::new(),
+            errors: enriched.errors,
         };
 
-        if video_id.is_empty() {
-            bundle.errors.push("Video ID is empty".into());
-            return bundle;
-        }
-
-        // 1. DeArrow
-        if settings.dearrow_enabled {
-            match self.cache.get_json::<Option<DeArrowBranding>>("dearrow", &video_id) {
-                Ok(Some(val)) => {
-                    bundle.cache_hits.push("dearrow".into());
-                    bundle.dearrow = val;
-                }
-                _ => match self.rt.block_on(self.dearrow.get_branding(&video_id)) {
-                    Ok(val) => {
-                        let _ = self.cache.put_json(
-                            "dearrow",
-                            &video_id,
-                            &val,
-                            DEFAULT_DEARROW_TTL_SECS,
-                        );
-                        bundle.dearrow = val;
-                    }
-                    Err(e) => bundle.errors.push(format!("DeArrow: {e}")),
-                },
-            }
-        }
-
-        // 2. Return YouTube Dislike
-        if settings.ryd_enabled {
-            match self.cache.get_json::<RydVotes>("ryd", &video_id) {
-                Ok(Some(val)) => {
-                    bundle.cache_hits.push("ryd".into());
-                    bundle.ryd = Some(val);
-                }
-                _ => match self.rt.block_on(self.ryd.get_votes(&video_id)) {
-                    Ok(val) => {
-                        let _ = self
-                            .cache
-                            .put_json("ryd", &video_id, &val, DEFAULT_RYD_TTL_SECS);
-                        bundle.ryd = Some(val);
-                    }
-                    Err(e) => bundle.errors.push(format!("RYD: {e}")),
-                },
-            }
-        }
-
-        // 3. SponsorBlock (non-skip + skip awareness)
-        if settings.sponsorblock_enabled {
-            let key = format!("{video_id}:{}", settings.sponsorblock_categories.join(","));
-            match self.cache.get_json::<Vec<SponsorSegment>>("sponsorblock", &key) {
-                Ok(Some(val)) => {
-                    bundle.cache_hits.push("sponsorblock".into());
-                    bundle.sponsorblock = val;
-                }
-                _ => {
-                    let actions = vec!["skip".into(), "poi".into(), "chapter".into(), "mute".into()];
-                    match self.rt.block_on(
-                        self.sponsorblock.get_segments_for_categories_and_actions(
-                            &video_id,
-                            &settings.sponsorblock_categories,
-                            &actions,
-                        ),
-                    ) {
-                        Ok(val) => {
-                            let _ = self.cache.put_json(
-                                "sponsorblock",
-                                &key,
-                                &val,
-                                DEFAULT_SPONSORBLOCK_TTL_SECS,
-                            );
-                            bundle.sponsorblock = val;
-                        }
-                        Err(e) => bundle.errors.push(format!("SponsorBlock: {e}")),
-                    }
-                }
-            }
-        }
-
-        // 4. Hybrid plugin hooks (QuickJS .js + wasmi .wasm)
+        // Hybrid plugin hooks (QuickJS .js + wasmi .wasm)
         if let Ok(ctx_json) = serde_json::to_string(&bundle) {
             let likes = bundle
                 .ryd
@@ -389,6 +308,33 @@ impl YtForgeState {
                 }
             }
         }
+        bundle
+    }
+
+    pub fn lookup_video(&self, raw_input: &str) -> LookupBundle {
+        let video_id = extract_video_id(raw_input);
+        let settings = self
+            .inner
+            .lock()
+            .map(|g| g.settings.clone())
+            .unwrap_or_default();
+
+        if video_id.is_empty() {
+            return LookupBundle {
+                video_id: String::new(),
+                cache_hits: Vec::new(),
+                dearrow: None,
+                ryd: None,
+                sponsorblock: Vec::new(),
+                filter_tags: Vec::new(),
+                plugin_notes: Vec::new(),
+                toast: None,
+                errors: vec!["Video ID is empty".into()],
+            };
+        }
+
+        let enriched = self.rt.block_on(self.fetcher.enrich_one(&video_id, &settings));
+        let bundle = self.enrich_to_lookup_bundle(enriched);
 
         // Update inspector summary
         let mut lines = Vec::new();
@@ -457,6 +403,54 @@ impl YtForgeState {
         bundle
     }
 
+    /// Coarse-grained batched lookup accepting a JSON array of video IDs/URLs
+    /// (or comma/newline-separated string fallback).
+    pub fn lookup_videos_batch(&self, raw_ids_json: &str) -> BatchLookupBundle {
+        let trimmed = raw_ids_json.trim();
+        if trimmed.is_empty() {
+            return BatchLookupBundle {
+                items: Vec::new(),
+                deduplicated_count: 0,
+                cache_hit_videos: 0,
+                errors: Vec::new(),
+            };
+        }
+
+        let raw_list: Vec<String> = serde_json::from_str::<Vec<String>>(trimmed).unwrap_or_else(|_| {
+            trimmed
+                .split(|c| c == ',' || c == '\n' || c == ';')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        });
+
+        let video_ids: Vec<String> = raw_list
+            .iter()
+            .map(|s| extract_video_id(s))
+            .filter(|id| !id.is_empty())
+            .collect();
+
+        let settings = self
+            .inner
+            .lock()
+            .map(|g| g.settings.clone())
+            .unwrap_or_default();
+
+        let batch = self.rt.block_on(self.fetcher.enrich_batch(&video_ids, &settings));
+        let items: Vec<LookupBundle> = batch
+            .items
+            .into_iter()
+            .map(|e| self.enrich_to_lookup_bundle(e))
+            .collect();
+
+        BatchLookupBundle {
+            items,
+            deduplicated_count: batch.deduplicated_count,
+            cache_hit_videos: batch.cache_hit_videos,
+            errors: Vec::new(),
+        }
+    }
+
     pub fn invoke_action(&self, screen_id: &str, action_id: &str, value: &str) -> UiActionResult {
         let mut toast: Option<String> = None;
         let mut target_screen = screen_id.to_string();
@@ -505,6 +499,18 @@ impl YtForgeState {
                     );
                 }
                 message = "Updated SponsorBlock".into();
+            }
+            "toggle_filter_pipeline" => {
+                let enabled = value == "true";
+                if let Ok(mut g) = self.inner.lock() {
+                    g.settings.filter_pipeline_enabled = enabled;
+                    save_settings(&self.settings_path, &g.settings);
+                    g.last_status = format!(
+                        "Filter Pipeline {}",
+                        if enabled { "ON" } else { "OFF" }
+                    );
+                }
+                message = "Updated Filter Pipeline".into();
             }
             "toggle_floating_pill" => {
                 let enabled = value == "true";

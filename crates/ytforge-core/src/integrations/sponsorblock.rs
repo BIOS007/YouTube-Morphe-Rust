@@ -2,13 +2,17 @@
 //! Route and JSON field names verified from `SBRoutes.java` and `SBRequester.java`
 //! (`classes15.dex`) in `RE_NOTES.md`.
 
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 
 use crate::config::AppConfig;
 use crate::error::CoreError;
+
+const SB_RATE_LIMIT_BACKOFF_SECS: u64 = 300;
+const SB_FAILURE_BACKOFF_SECS: u64 = 60;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SponsorSegment {
@@ -88,6 +92,7 @@ pub fn find_skip_target_ms(segments: &[SponsorSegment], position_ms: u64) -> Opt
 pub struct SponsorBlockClient {
     base_url: String,
     http: Client,
+    backoff_until: Arc<Mutex<Option<Instant>>>,
 }
 
 pub const ALL_SPONSOR_CATEGORIES: &[&str] = &[
@@ -157,10 +162,74 @@ impl SponsorBlockClient {
             .timeout(Duration::from_millis(config.http_timeout_ms))
             .connect_timeout(Duration::from_millis(config.connect_timeout_ms))
             .build()?;
-        Ok(Self {
+        Ok(Self::with_client(config, http))
+    }
+
+    pub fn with_client(config: &AppConfig, http: Client) -> Self {
+        Self {
             base_url: config.sponsorblock_base_url.trim_end_matches('/').to_string(),
             http,
-        })
+            backoff_until: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    fn set_backoff(&self, secs: u64) {
+        if let Ok(mut guard) = self.backoff_until.lock() {
+            *guard = Some(Instant::now() + Duration::from_secs(secs));
+        }
+    }
+
+    pub fn is_in_backoff(&self) -> bool {
+        self.backoff_until
+            .lock()
+            .ok()
+            .and_then(|g| *g)
+            .map(|until| Instant::now() < until)
+            .unwrap_or(false)
+    }
+
+    async fn fetch_segments_url(&self, url: &str) -> Result<Vec<SponsorSegment>, CoreError> {
+        if self.is_in_backoff() {
+            return Err(CoreError::HttpStatus {
+                status: 429,
+                message: "SponsorBlock API backoff active".into(),
+            });
+        }
+        let resp = match self.http.get(url).send().await {
+            Ok(r) => r,
+            Err(e) => {
+                self.set_backoff(SB_FAILURE_BACKOFF_SECS);
+                return Err(CoreError::Network(e.to_string()));
+            }
+        };
+        let status = resp.status();
+        if status.as_u16() == 404 {
+            return Ok(Vec::new());
+        }
+        let text = match resp.text().await {
+            Ok(t) => t,
+            Err(e) => {
+                self.set_backoff(SB_FAILURE_BACKOFF_SECS);
+                return Err(CoreError::Network(e.to_string()));
+            }
+        };
+        if status.as_u16() == 429 {
+            self.set_backoff(SB_RATE_LIMIT_BACKOFF_SECS);
+            return Err(CoreError::HttpStatus {
+                status: 429,
+                message: "SponsorBlock rate limited (5m cooldown)".into(),
+            });
+        }
+        if !status.is_success() {
+            if status.is_server_error() {
+                self.set_backoff(SB_FAILURE_BACKOFF_SECS);
+            }
+            return Err(CoreError::HttpStatus {
+                status: status.as_u16(),
+                message: text,
+            });
+        }
+        parse_segments_json(&text)
     }
 
     pub async fn get_segments(
@@ -171,19 +240,7 @@ impl SponsorBlockClient {
         let Some(url) = build_skip_segments_url(&self.base_url, video_id, categories)? else {
             return Ok(Vec::new());
         };
-        let resp = self.http.get(&url).send().await?;
-        let status = resp.status();
-        if status.as_u16() == 404 {
-            return Ok(Vec::new());
-        }
-        let text = resp.text().await?;
-        if !status.is_success() {
-            return Err(CoreError::HttpStatus {
-                status: status.as_u16(),
-                message: text,
-            });
-        }
-        parse_segments_json(&text)
+        self.fetch_segments_url(&url).await
     }
 
     pub async fn get_segments_with_actions(
@@ -197,19 +254,7 @@ impl SponsorBlockClient {
         else {
             return Ok(Vec::new());
         };
-        let resp = self.http.get(&url).send().await?;
-        let status = resp.status();
-        if status.as_u16() == 404 {
-            return Ok(Vec::new());
-        }
-        let text = resp.text().await?;
-        if !status.is_success() {
-            return Err(CoreError::HttpStatus {
-                status: status.as_u16(),
-                message: text,
-            });
-        }
-        parse_segments_json(&text)
+        self.fetch_segments_url(&url).await
     }
 
     pub async fn get_segments_for_categories(

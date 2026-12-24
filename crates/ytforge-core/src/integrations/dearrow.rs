@@ -231,12 +231,25 @@ impl DeArrowClient {
             .timeout(Duration::from_millis(config.http_timeout_ms.min(5_000)))
             .connect_timeout(Duration::from_millis(config.connect_timeout_ms.min(4_000)))
             .build()?;
-        Ok(Self {
+        Ok(Self::with_client(config, http))
+    }
+
+    pub fn with_client(config: &AppConfig, http: Client) -> Self {
+        Self {
             base_url: config.sponsorblock_base_url.trim_end_matches('/').to_string(),
             http,
             cache: Arc::new(Mutex::new(HashMap::new())),
             backoff_until: Arc::new(Mutex::new(None)),
-        })
+        }
+    }
+
+    pub fn is_in_backoff(&self) -> bool {
+        self.backoff_until
+            .lock()
+            .ok()
+            .and_then(|g| *g)
+            .map(|until| Instant::now() < until)
+            .unwrap_or(false)
     }
 
     pub async fn get_branding(

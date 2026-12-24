@@ -73,11 +73,15 @@ impl RydClient {
             .timeout(Duration::from_millis(config.http_timeout_ms))
             .connect_timeout(Duration::from_millis(config.connect_timeout_ms))
             .build()?;
-        Ok(Self {
+        Ok(Self::with_client(config, http))
+    }
+
+    pub fn with_client(config: &AppConfig, http: Client) -> Self {
+        Self {
             base_url: config.ryd_base_url.trim_end_matches('/').to_string(),
             http,
             backoff_until: Arc::new(Mutex::new(None)),
-        })
+        }
     }
 
     fn set_backoff(&self, secs: u64) {

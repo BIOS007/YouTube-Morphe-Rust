@@ -104,6 +104,21 @@ pub extern "system" fn Java_app_ytforge_bridge_YtForgeNative_nativeLookupVideo(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_app_ytforge_bridge_YtForgeNative_nativeLookupVideosBatch(
+    mut env: JNIEnv,
+    _class: JClass,
+    video_ids_json: JString,
+) -> jstring {
+    let raw = get_string(&mut env, &video_ids_json);
+    let json = match state::get_global() {
+        Some(st) => serde_json::to_string(&st.lookup_videos_batch(&raw))
+            .unwrap_or_else(|_| r#"{"items":[],"deduplicated_count":0,"cache_hit_videos":0,"errors":["serialize error"]}"#.into()),
+        None => r#"{"items":[],"deduplicated_count":0,"cache_hit_videos":0,"errors":["ytforge not initialized"]}"#.to_string(),
+    };
+    to_jstring(&env, &json)
+}
+
+#[no_mangle]
 pub extern "system" fn Java_app_ytforge_bridge_YtForgeNative_nativeGetFloatingPillEnabled(
     _env: JNIEnv,
     _class: JClass,
