@@ -1,23 +1,24 @@
-# YouTube Morphe Rust (`YTForge v0.4.0`)
+# YouTube Morphe Rust (`YTForge v0.5.1`)
 
-Companion **Morphe Patch Source (`.mpp`)** + **Rust Native Loader (`libytforge.so`)** + **Hybrid Plugin Runtime (QuickJS `.js` + `wasmi 2.0` `.wasm`)** inspired by Sunbird's thin-patch / thick-runtime architecture.
+All-in-one **Morphe Patch Source (`.mpp`)** combining **`MorpheApp/morphe-patches v2.7.0`** (GPL-3.0, incl. `GmsCore support`) + **Rust Native Loader (`libytforge.so`)** + **Hybrid Plugin Runtime (QuickJS `.js` + `wasmi 2.0` `.wasm`)** inspired by Sunbird's thin-patch / thick-runtime architecture.
 
-Pairs cleanly alongside **`MorpheApp/morphe-patches`** (official Morphe handles ads, GmsCore, and core YouTube mods up to `21.35.448` stable / `21.51.370` pre-release; `YTForge` adds the Rust companion engine, SQLite cache, DeArrow, Return YouTube Dislike, SponsorBlock, QuickJS + WebAssembly plugins, Share-sheet **YTForge Inspect**, and a clean Rust-driven Settings UI).
+Works as a **1-tap single patch source** right under **YouTube** in Morphe Manager (`https://github.com/BIOS007/YouTube-Morphe-Rust`) — delivering Morphe's ad-blocking/GmsCore/core mods plus YTForge's pooled Rust engine, SQLite TTL cache, DeArrow, Return YouTube Dislike, SponsorBlock, QuickJS + WebAssembly plugins, Share-sheet **YTForge Inspect**, and clean bilingual Settings UI.
 
-> **Honest Scope Note:** In YouTube Morphe + YTForge, **only the YTForge companion engine** (DeArrow, RYD, SponsorBlock, SQLite cache, QuickJS, `wasmi`, UI-wire) runs in Rust (`10–19 ms` warm-DB cold-process init; `11 ms` on `iQOO Z9 Turbo` Android `16`; `183 ms` first-run DB schema creation; instant SQLite cache hits). Roughly **95%** of the YouTube UI and player remains Google's Java/Kotlin + Litho + `libgoogle3.so`. If you want maximum size & RAM savings instead, see standalone **`RustForgeYT v1.2.0`** (`F:\Dowload\Project\YouTube-Rust-Client`: `7.94 MiB` APK, `112.3 MB PSS` RAM — **71.7% less** than official YouTube `21.51.370` at `397.5 MB PSS`).
+> **Honest Scope Note:** In YouTube Morphe + YTForge, **only the YTForge companion engine** (Unified Async Fetcher, DeArrow, RYD, SponsorBlock, FilterPipeline, SQLite cache, QuickJS, `wasmi`, UI-wire) runs in Rust (`10–19 ms` warm-DB cold-process init; `11 ms` on MuMu `v0.5.1` & `iQOO Z9 Turbo` Android `16`; `183 ms` first-run DB schema creation; instant SQLite cache hits). Roughly **95%** of the YouTube UI and player remains Google's Java/Kotlin + Litho + `libgoogle3.so`. If you want maximum size & RAM savings instead, see standalone **`RustForgeYT v1.2.0`** (`F:\Dowload\Project\YouTube-Rust-Client`: `7.94 MiB` APK, `112.3 MB PSS` RAM — **71.7% less** than official YouTube `21.51.370` at `397.5 MB PSS`).
 
-## What's New in `v0.4.0`
+## What's New in `v0.5.1` (Phase 1 Rust Offload)
 
-- **Public Repo & 1-Tap Morphe Manager Updates**: [`BIOS007/YouTube-Morphe-Rust`](https://github.com/BIOS007/YouTube-Morphe-Rust) is now **`PUBLIC`** — add `https://github.com/BIOS007/YouTube-Morphe-Rust` directly in Morphe Manager for automatic updates and unauthenticated `raw.githubusercontent.com` plugin registry fetches.
-- **Share-Sheet `YTForge Inspect` (`YtForgeShareActivity`)**: Share any YouTube video → **YTForge Inspect** to trigger Rust DeArrow/RYD/SponsorBlock + QuickJS/`wasmi` plugin lookups and open the Inspector overlay with **zero fragile R8 fingerprints**.
-- **Friendly TH/EN YouTube Settings Entry**: `settings_fragment_cairo.xml` now shows plain jargon-free copy (`YTForge` — `ชื่อคลิป ยอด Dislike & สปอนเซอร์ · Cleaner titles, Dislikes & Sponsors`).
-- **APKM/APKS/XAPK Auto-Patch System**: `scripts/patch-youtube.ps1` + `scripts/watch-and-patch.ps1` support `.apk/.apkm/.apks/.xapk`, auto-stack `MorpheApp/morphe-patches` (auto `--prerelease` for `> 21.35.448`), enforce `GmsCore support` safety gate, and support Windows Task Scheduler (`YTForge Auto-Patch`, daily `09:00`).
+- **Unified Async Fetcher (`crates/ytforge-core/src/fetcher.rs`)**: Single shared `reqwest::Client` connection pool (`pool_max_idle_per_host=6`, idle `60s`, TCP keepalive `30s`) running DeArrow + RYD + SponsorBlock concurrently, with **in-flight request coalescing**, per-source timeouts (`4s`/`5s`/`5s`), and **429/transient backoff** across all three sources.
+- **Coarse-Grained Batched JNI (`nativeLookupVideosBatch`)**: Accepts a JSON array (or comma/newline list) of video IDs/URLs, deduplicates and enriches concurrently via `JoinSet`, and returns a compact serialized JSON payload (fail-open `YtForgeNative.lookupVideosBatchSafe`).
+- **Extensible Metadata Filter Pipeline (`crates/ytforge-core/src/pipeline.rs`)**: Pluggable `MetadataFilter` trait + `SanitizeMetadataFilter` behind a bilingual Developer Mode toggle (`Metadata Filter Pipeline`) ready for future InnerTube/local-proxy filtering without changing Java bridge signatures.
+- **All-in-One Combined `.mpp` (`v0.5.0` → `v0.5.1`, `scripts/build-combined-mpp.ps1`)**: Merges `MorpheApp/morphe-patches v2.7.0` + `YTForge` into one `patches-0.5.1.mpp` (`30,265,822 B`, `sha256:670e6afa982b9e85019259dca1feb01b22bca6b7f3bb90aae05d154a70d6fe51`) so Morphe Manager patches `YouTube` in 1 tap (`144/144`, `failed=0`).
+- **Verified (`24/24` tests, lean binary delta)**: `arm64-v8a/libytforge.so` `5,546,048 B` (`+65.1 KiB`), `x86_64/libytforge.so` `6,403,976 B` (`+81.0 KiB`), live MuMu QA PASS (`init=11 ms`, Share-sheet `YTForge Inspect` PASS, `0` crashes).
 
 ## Repository Visibility (Public)
 
 `https://github.com/BIOS007/YouTube-Morphe-Rust` is **`PUBLIC`**!
-- **Android Morphe Manager (1-Tap Auto-Update)**: Add GitHub source `https://github.com/BIOS007/YouTube-Morphe-Rust` alongside **`MorpheApp/morphe-patches`** (never select `YTForge` alone on stock `com.google.android.youtube`!).
-- **ไทย (ย่อ)**: Repo เปิดเป็น **Public** แล้ว! ในแอป Morphe Manager สามารถใส่ลิงก์ `https://github.com/BIOS007/YouTube-Morphe-Rust` เพื่ออัปเดตอัตโนมัติได้เลย (อย่าลืมเลือกคู่กับ `MorpheApp/morphe-patches` เสมอน้า)
+- **Android Morphe Manager (1-Tap All-in-One)**: Add GitHub source `https://github.com/BIOS007/YouTube-Morphe-Rust` → go to **Apps → YouTube** → pick **YTForge Rust Loader Patches (`v0.5.1`)** → **Patch**!
+- **ไทย (ย่อ)**: Repo เปิดเป็น **Public** แล้ว! ใส่ลิงก์ `https://github.com/BIOS007/YouTube-Morphe-Rust` ใน **Morphe Manager → Sources** แล้วเลือกแพตช์ **`YouTube`** ด้วยแหล่ง **`YTForge Rust Loader Patches` (`0.5.1`)** รอบเดียวจบเลย (รวม `Morphe v2.7.0` + `GmsCore support` + `YTForge` ไว้ในไฟล์เดียวแล้ว!)
 
 ## Highlights from `v0.3.0`
 
