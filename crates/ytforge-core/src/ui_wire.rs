@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::cache::CacheStats;
+use crate::cache::{CacheStats, IndexStats};
 use crate::config::{UserSettings, SOURCE_APK_VERSION, YTFORGE_VERSION};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -568,12 +568,46 @@ pub fn build_inspector_screen(
     last_summary_badge: &str,
     device_lang: &str,
 ) -> UiScreen {
+    build_inspector_screen_with_search(
+        settings,
+        last_video_id,
+        last_summary_title,
+        last_summary_body,
+        last_summary_badge,
+        "",
+        "",
+        &IndexStats::default(),
+        device_lang,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn build_inspector_screen_with_search(
+    settings: &UserSettings,
+    last_video_id: &str,
+    last_summary_title: &str,
+    last_summary_body: &str,
+    last_summary_badge: &str,
+    search_query: &str,
+    search_results_body: &str,
+    index_stats: &IndexStats,
+    device_lang: &str,
+) -> UiScreen {
     let lang = resolve_lang(&settings.language, device_lang);
     let th = lang == "th";
     let default_id = if last_video_id.is_empty() {
         "aqz-KE-bpKQ".to_string()
     } else {
         last_video_id.to_string()
+    };
+    let search_body = if search_results_body.trim().is_empty() {
+        if th {
+            "พิมพ์คำค้นหาแล้วแตะค้นหาเพื่อดูคลิปหรือคำบรรยายที่บันทึกไว้"
+        } else {
+            "Enter keywords and tap Search to look up saved videos and captions."
+        }
+    } else {
+        search_results_body
     };
 
     if !settings.developer_mode {
@@ -617,14 +651,40 @@ pub fn build_inspector_screen(
                         badge: last_summary_badge.into(),
                     }],
                 },
+                UiSection {
+                    title: pick(th, "ค้นหาคลิปที่เคยดู", "Search Saved Videos").into(),
+                    nodes: vec![
+                        UiNode::TextInput {
+                            id: "search_history_query".into(),
+                            label: pick(th, "คำค้นหาจากชื่อคลิปหรือคำบรรยาย", "Title or caption keywords")
+                                .into(),
+                            hint: pick(th, "เช่น rust หรือ เว้นว่างเพื่อดูล่าสุด", "e.g. rust or leave blank for recent")
+                                .into(),
+                            value: search_query.into(),
+                            action_id: "search_index".into(),
+                            action_label: pick(th, "ค้นหา", "Search").into(),
+                        },
+                        UiNode::InfoCard {
+                            title: pick(th, "ผลการค้นหา", "Search Results").into(),
+                            body: search_body.into(),
+                            badge: format_item_count(index_stats.indexed_videos, th),
+                        },
+                    ],
+                },
             ],
         };
     }
 
+    let fts_badge = if index_stats.fts_enabled {
+        "FTS5"
+    } else {
+        "LIKE"
+    };
+
     UiScreen {
         screen_id: "inspector".into(),
         title: pick(th, "ตรวจสอบสัญญาณวิดีโอ (Inspector)", "Video Signal Inspector").into(),
-        subtitle: "Live DeArrow • RYD • SponsorBlock • QuickJS + wasmi Hooks".into(),
+        subtitle: "Live DeArrow • RYD • SponsorBlock • SQLite FTS5 • QuickJS + wasmi".into(),
         version: YTFORGE_VERSION.into(),
         lang: lang.into(),
         tabs: nav_tabs("inspector", th),
@@ -660,6 +720,45 @@ pub fn build_inspector_screen(
                     body: last_summary_body.into(),
                     badge: last_summary_badge.into(),
                 }],
+            },
+            UiSection {
+                title: pick(th, "ค้นหาในแคช SQLite FTS5 & Transcript", "SQLite FTS5 History & Transcript Search").into(),
+                nodes: vec![
+                    UiNode::StatusRow {
+                        label: "Indexed Videos / Transcripts".into(),
+                        value: format!(
+                            "{} / {} (cap {}, {}d)",
+                            index_stats.indexed_videos,
+                            index_stats.with_transcripts,
+                            settings.fts_max_entries,
+                            settings.fts_retention_days
+                        ),
+                    },
+                    UiNode::TextInput {
+                        id: "search_history_query".into(),
+                        label: pick(th, "ค้นหาชื่อคลิป, ช่อง, หรือคำบรรยาย", "Search titles, channels, or transcripts")
+                            .into(),
+                        hint: "rust / video ID / blank = recent".into(),
+                        value: search_query.into(),
+                        action_id: "search_index".into(),
+                        action_label: pick(th, "ค้นหา FTS5", "Search FTS5").into(),
+                    },
+                    UiNode::InfoCard {
+                        title: pick(th, "ผลลัพธ์ FTS5", "FTS5 Search Results").into(),
+                        body: search_body.into(),
+                        badge: fts_badge.into(),
+                    },
+                    UiNode::ActionButton {
+                        id: "clear_history".into(),
+                        label: pick(
+                            th,
+                            "ล้างดัชนีค้นหา (Clear FTS5 Index)",
+                            "Clear Search Index (FTS5)",
+                        )
+                        .into(),
+                        style: "secondary".into(),
+                    },
+                ],
             },
         ],
     }

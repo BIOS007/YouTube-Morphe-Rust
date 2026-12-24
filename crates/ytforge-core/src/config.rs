@@ -23,6 +23,9 @@ pub const DEFAULT_DEARROW_TTL_SECS: i64 = 3_600;
 pub const DEFAULT_RYD_TTL_SECS: i64 = 1_800;
 pub const DEFAULT_SPONSORBLOCK_TTL_SECS: i64 = 1_800;
 
+pub const DEFAULT_FTS_MAX_ENTRIES: usize = 500;
+pub const DEFAULT_FTS_RETENTION_DAYS: i64 = 90;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
@@ -69,6 +72,10 @@ pub struct UserSettings {
     pub developer_mode: bool,
     /// Developer Mode toggle: enables the extensible Rust Response/Metadata Filter Pipeline.
     pub filter_pipeline_enabled: bool,
+    /// Maximum number of videos retained in the local SQLite FTS5 search index.
+    pub fts_max_entries: usize,
+    /// Retention window in days for indexed video history and cached transcripts.
+    pub fts_retention_days: i64,
     /// `"auto"` (follow device locale), `"th"`, or `"en"`.
     pub language: String,
     pub registry_url: String,
@@ -87,6 +94,8 @@ impl Default for UserSettings {
             floating_pill_y: 260,
             developer_mode: false,
             filter_pipeline_enabled: false,
+            fts_max_entries: DEFAULT_FTS_MAX_ENTRIES,
+            fts_retention_days: DEFAULT_FTS_RETENTION_DAYS,
             language: "auto".to_string(),
             registry_url: String::new(),
             sponsorblock_categories: vec![

@@ -64,5 +64,40 @@ public final class YtForgeNative {
         }
     }
 
+    /**
+     * Searches local SQLite FTS5 video history and transcript cache.
+     * Fails open with an empty result envelope if native library is unavailable.
+     */
+    public static native String nativeSearchIndex(String query, int limit);
+
+    public static String searchIndexSafe(String query, int limit) {
+        if (!loaded) {
+            return "{\"hits\":[],\"fts_enabled\":false,\"indexed_videos\":0}";
+        }
+        try {
+            String out = nativeSearchIndex(query != null ? query : "", limit > 0 ? limit : 15);
+            return out != null ? out : "{\"hits\":[],\"fts_enabled\":false,\"indexed_videos\":0}";
+        } catch (Throwable t) {
+            return "{\"hits\":[],\"fts_enabled\":false,\"indexed_videos\":0}";
+        }
+    }
+
+    /**
+     * Upserts a JSON-encoded {@code VideoIndexEntry} (video_id, original_title, dearrow_title,
+     * channel, transcript) into the local SQLite FTS5 index.
+     */
+    public static native boolean nativeIndexVideoMetadata(String entryJson);
+
+    public static boolean indexVideoMetadataSafe(String entryJson) {
+        if (!loaded || entryJson == null || entryJson.isEmpty()) {
+            return false;
+        }
+        try {
+            return nativeIndexVideoMetadata(entryJson);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     public static native boolean nativeGetFloatingPillEnabled();
 }

@@ -3,7 +3,7 @@
 pub mod state;
 
 use jni::objects::{JClass, JString};
-use jni::sys::{jboolean, jstring, JNI_FALSE, JNI_TRUE};
+use jni::sys::{jboolean, jint, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 use ytforge_core::config::YTFORGE_VERSION;
 
@@ -116,6 +116,36 @@ pub extern "system" fn Java_app_ytforge_bridge_YtForgeNative_nativeLookupVideosB
         None => r#"{"items":[],"deduplicated_count":0,"cache_hit_videos":0,"errors":["ytforge not initialized"]}"#.to_string(),
     };
     to_jstring(&env, &json)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_ytforge_bridge_YtForgeNative_nativeSearchIndex(
+    mut env: JNIEnv,
+    _class: JClass,
+    query: JString,
+    limit: jint,
+) -> jstring {
+    let q = get_string(&mut env, &query);
+    let max_hits = if limit <= 0 { 15usize } else { limit as usize };
+    let json = match state::get_global() {
+        Some(st) => serde_json::to_string(&st.search_index(&q, max_hits))
+            .unwrap_or_else(|_| r#"{"hits":[],"fts_enabled":false,"indexed_videos":0}"#.into()),
+        None => r#"{"hits":[],"fts_enabled":false,"indexed_videos":0,"error":"ytforge not initialized"}"#.to_string(),
+    };
+    to_jstring(&env, &json)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_ytforge_bridge_YtForgeNative_nativeIndexVideoMetadata(
+    mut env: JNIEnv,
+    _class: JClass,
+    entry_json: JString,
+) -> jboolean {
+    let raw = get_string(&mut env, &entry_json);
+    match state::get_global() {
+        Some(st) if st.index_video_metadata(&raw) => JNI_TRUE,
+        _ => JNI_FALSE,
+    }
 }
 
 #[no_mangle]

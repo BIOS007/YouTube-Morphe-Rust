@@ -1,6 +1,6 @@
 {
   "NOTE": "Generated automatically by ./gradlew generatePatchesList.",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "patches": [
     {
       "name": "YTForge Rust Loader",

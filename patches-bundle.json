@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-24T13:20:00Z",
-  "description": "YTForge v0.5.1: Phase 1 Unified Async Fetcher (shared HTTP connection pool, in-flight coalescing, per-source timeouts, 429 backoff), batched JNI lookup, extensible FilterPipeline, bundled with MorpheApp/morphe-patches v2.7.0.",
-  "download_url": "https://github.com/BIOS007/YouTube-Morphe-Rust/releases/download/v0.5.1/patches-0.5.1.mpp",
+  "created_at": "2026-12-24T23:50:00Z",
+  "description": "YTForge v0.5.2: Phase 2 SQLite FTS5 Local Full-Text Search & Transcript Cache (BM25 + Unicode fallback, retention/size caps, Inspector search UI, JNI search/index APIs), bundled with MorpheApp/morphe-patches v2.7.0.",
+  "download_url": "https://github.com/BIOS007/YouTube-Morphe-Rust/releases/download/v0.5.2/patches-0.5.2.mpp",
   "signature_download_url": "",
-  "version": "0.5.1"
+  "version": "0.5.2"
 }

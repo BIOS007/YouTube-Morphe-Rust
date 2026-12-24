@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::Serialize;
 use tokio::runtime::Runtime;
-use ytforge_core::cache::CacheStore;
+use ytforge_core::cache::{CacheStore, IndexStats, VideoIndexEntry, VideoSearchHit};
 use ytforge_core::config::{AppConfig, UserSettings};
 use ytforge_core::fetcher::UnifiedFetcher;
 use ytforge_core::integrations::dearrow::DeArrowBranding;
@@ -18,8 +18,8 @@ use ytforge_core::registry::{
     fetch_registry_index,
 };
 use ytforge_core::ui_wire::{
-    build_inspector_screen, build_plugins_screen, build_settings_screen, normalize_lang_pref,
-    resolve_lang, UiActionResult, UiScreen,
+    build_inspector_screen_with_search, build_plugins_screen, build_settings_screen,
+    normalize_lang_pref, resolve_lang, UiActionResult, UiScreen,
 };
 use ytforge_runtime::manager::PluginManager;
 
@@ -47,6 +47,14 @@ pub struct BatchLookupBundle {
     pub errors: Vec<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct SearchIndexResponse {
+    pub hits: Vec<VideoSearchHit>,
+    pub fts_enabled: bool,
+    pub indexed_videos: u64,
+    pub with_transcripts: u64,
+}
+
 struct MutableState {
     settings: UserSettings,
     device_lang: String,
@@ -57,6 +65,8 @@ struct MutableState {
     last_summary_title: String,
     last_summary_body: String,
     last_summary_badge: String,
+    last_search_query: String,
+    last_search_body: String,
 }
 
 pub struct YtForgeState {
@@ -157,6 +167,8 @@ impl YtForgeState {
                 last_summary_title: "No lookup run yet".into(),
                 last_summary_body: "Tap Inspect or Quick Test to fetch DeArrow, RYD, SponsorBlock, and run QuickJS + wasmi plugins.".into(),
                 last_summary_badge: "IDLE".into(),
+                last_search_query: String::new(),
+                last_search_body: String::new(),
             }),
         })
     }
@@ -244,12 +256,16 @@ impl YtForgeState {
                         guard.last_summary_badge.as_str(),
                     )
                 };
-                build_inspector_screen(
+                let idx_stats = self.cache.index_stats().unwrap_or_default();
+                build_inspector_screen_with_search(
                     &guard.settings,
                     &guard.last_video_id,
                     title,
                     body,
                     badge,
+                    &guard.last_search_query,
+                    &guard.last_search_body,
+                    &idx_stats,
                     &guard.device_lang,
                 )
             }
@@ -308,7 +324,54 @@ impl YtForgeState {
                 }
             }
         }
+        // Auto-index enriched metadata into SQLite FTS5 (preserving existing title/channel/transcript).
+        if !bundle.video_id.is_empty() {
+            if let Ok(g) = self.inner.lock() {
+                let da_title = bundle
+                    .dearrow
+                    .as_ref()
+                    .and_then(|d| d.title.clone())
+                    .unwrap_or_default();
+                let entry = VideoIndexEntry {
+                    video_id: bundle.video_id.clone(),
+                    original_title: String::new(),
+                    dearrow_title: da_title,
+                    channel: String::new(),
+                    transcript: String::new(),
+                };
+                let _ = self.cache.upsert_video_index(
+                    &entry,
+                    g.settings.fts_max_entries,
+                    g.settings.fts_retention_days,
+                );
+            }
+        }
         bundle
+    }
+
+    pub fn search_index(&self, query: &str, limit: usize) -> SearchIndexResponse {
+        let stats: IndexStats = self.cache.index_stats().unwrap_or_default();
+        let hits = self.cache.search_videos(query, limit).unwrap_or_default();
+        SearchIndexResponse {
+            hits,
+            fts_enabled: stats.fts_enabled,
+            indexed_videos: stats.indexed_videos,
+            with_transcripts: stats.with_transcripts,
+        }
+    }
+
+    pub fn index_video_metadata(&self, raw_json: &str) -> bool {
+        let Ok(entry) = serde_json::from_str::<VideoIndexEntry>(raw_json) else {
+            return false;
+        };
+        let (max_entries, retention_days) = self
+            .inner
+            .lock()
+            .map(|g| (g.settings.fts_max_entries, g.settings.fts_retention_days))
+            .unwrap_or((500, 90));
+        self.cache
+            .upsert_video_index(&entry, max_entries, retention_days)
+            .is_ok()
     }
 
     pub fn lookup_video(&self, raw_input: &str) -> LookupBundle {
@@ -752,6 +815,61 @@ impl YtForgeState {
                 let bundle = self.lookup_video(target);
                 toast = bundle.toast.clone();
                 message = format!("Inspected {}", bundle.video_id);
+            }
+            "search_index" => {
+                target_screen = "inspector".into();
+                let res = self.search_index(value, 15);
+                let body = if res.hits.is_empty() {
+                    if th {
+                        "ไม่พบคลิปที่ตรงกับคำค้นหา".into()
+                    } else {
+                        "No saved videos match that query.".into()
+                    }
+                } else {
+                    res.hits
+                        .iter()
+                        .map(|h| {
+                            let title = if !h.dearrow_title.is_empty() {
+                                h.dearrow_title.as_str()
+                            } else if !h.original_title.is_empty() {
+                                h.original_title.as_str()
+                            } else {
+                                h.video_id.as_str()
+                            };
+                            let mut line = format!("• {} ({})", title, h.video_id);
+                            if !h.channel.is_empty() {
+                                line.push_str(&format!(" — {}", h.channel));
+                            }
+                            if !h.snippet.is_empty() {
+                                line.push_str(&format!("\n  {}", h.snippet));
+                            }
+                            line
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                };
+                if let Ok(mut g) = self.inner.lock() {
+                    g.last_search_query = value.trim().to_string();
+                    g.last_search_body = body;
+                    g.last_status = format!("Search found {} result(s)", res.hits.len());
+                }
+                message = format!("Found {} match(es)", res.hits.len());
+            }
+            "clear_history" => {
+                target_screen = "inspector".into();
+                let removed = self.cache.clear_index().unwrap_or(0);
+                if let Ok(mut g) = self.inner.lock() {
+                    g.last_search_query.clear();
+                    g.last_search_body.clear();
+                    g.last_status = format!("Cleared {removed} indexed video(s)");
+                }
+                let msg = if th {
+                    format!("ล้างดัชนีค้นหา {removed} รายการแล้ว")
+                } else {
+                    format!("Cleared {removed} indexed video(s)")
+                };
+                toast = Some(msg.clone());
+                message = msg;
             }
             other if other.starts_with("toggle_plugin:") => {
                 let plugin_id = other.trim_start_matches("toggle_plugin:").to_string();
