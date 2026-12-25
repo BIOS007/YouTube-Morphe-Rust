@@ -159,4 +159,38 @@ public final class YtForgeNative {
     }
 
     public static native boolean nativeGetFloatingPillEnabled();
+
+    /**
+     * Returns serialized {@code PerfSnapshot} JSON (cache WAL/page/bytes, fetcher pool metrics, proxy stats).
+     */
+    public static native String nativeGetPerfStats();
+
+    public static String getPerfStatsSafe() {
+        if (!loaded) {
+            return "{\"error\":\"native unavailable\"}";
+        }
+        try {
+            String out = nativeGetPerfStats();
+            return out != null ? out : "{\"error\":\"null response\"}";
+        } catch (Throwable t) {
+            return "{\"error\":\"bridge error\"}";
+        }
+    }
+
+    /**
+     * Starts or stops the opt-in localhost-only Loopback Filter Proxy ({@code 127.0.0.1}) and returns {@code ProxyStats} JSON.
+     */
+    public static native String nativeSetLoopbackProxy(boolean enabled);
+
+    public static String setLoopbackProxySafe(boolean enabled) {
+        if (!loaded) {
+            return "{\"running\":false,\"last_error\":\"native unavailable\"}";
+        }
+        try {
+            String out = nativeSetLoopbackProxy(enabled);
+            return out != null ? out : "{\"running\":false,\"last_error\":\"null response\"}";
+        } catch (Throwable t) {
+            return "{\"running\":false,\"last_error\":\"bridge error\"}";
+        }
+    }
 }

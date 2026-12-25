@@ -223,3 +223,31 @@ pub extern "system" fn Java_app_ytforge_bridge_YtForgeNative_nativeGetFloatingPi
         _ => JNI_FALSE,
     }
 }
+
+#[no_mangle]
+pub extern "system" fn Java_app_ytforge_bridge_YtForgeNative_nativeGetPerfStats(
+    env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    let json = match state::get_global() {
+        Some(st) => serde_json::to_string(&st.get_perf_snapshot())
+            .unwrap_or_else(|_| r#"{"error":"serialize error"}"#.into()),
+        None => r#"{"error":"ytforge not initialized"}"#.to_string(),
+    };
+    to_jstring(&env, &json)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_ytforge_bridge_YtForgeNative_nativeSetLoopbackProxy(
+    env: JNIEnv,
+    _class: JClass,
+    enabled: jboolean,
+) -> jstring {
+    let on = enabled != JNI_FALSE;
+    let json = match state::get_global() {
+        Some(st) => serde_json::to_string(&st.toggle_proxy(on))
+            .unwrap_or_else(|_| r#"{"running":false,"last_error":"serialize error"}"#.into()),
+        None => r#"{"running":false,"last_error":"ytforge not initialized"}"#.to_string(),
+    };
+    to_jstring(&env, &json)
+}

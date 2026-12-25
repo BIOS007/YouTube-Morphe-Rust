@@ -1,8 +1,8 @@
 //! SQLite-backed key/value cache with per-entry TTL (bundled `libsqlite3`).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -53,9 +53,19 @@ pub struct IndexStats {
     pub fts_enabled: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct CachePerfStats {
+    pub wal_enabled: bool,
+    pub page_size: u64,
+    pub db_bytes: u64,
+    pub cache_entries: u64,
+    pub indexed_videos: u64,
+}
+
 pub struct CacheStore {
     conn: Mutex<Connection>,
     fts_enabled: bool,
+    db_path: Option<PathBuf>,
 }
 
 fn now_unix() -> i64 {
@@ -67,25 +77,43 @@ fn now_unix() -> i64 {
 
 impl CacheStore {
     pub fn open<P: AsRef<Path>>(path: P) -> Result<Self, CoreError> {
-        if let Some(parent) = path.as_ref().parent() {
+        let path_ref = path.as_ref();
+        if let Some(parent) = path_ref.parent() {
             if !parent.as_os_str().is_empty() {
                 std::fs::create_dir_all(parent)
                     .map_err(|e| CoreError::Storage(format!("create cache dir: {e}")))?;
             }
         }
-        let conn = Connection::open(path)?;
-        Self::init_conn(conn)
+        let conn = Connection::open(path_ref)?;
+        Self::init_conn(conn, Some(path_ref.to_path_buf()))
     }
 
     pub fn open_in_memory() -> Result<Self, CoreError> {
         let conn = Connection::open_in_memory()?;
-        Self::init_conn(conn)
+        Self::init_conn(conn, None)
     }
 
-    fn init_conn(conn: Connection) -> Result<Self, CoreError> {
+    fn init_conn(conn: Connection, db_path: Option<PathBuf>) -> Result<Self, CoreError> {
+        // Apply high-performance SQLite pragmas cleanly on file-backed DBs
+        // (gracefully ignored if unavailable on the target filesystem or in-memory DB).
+        if db_path.is_some() {
+            let _ = conn.busy_timeout(Duration::from_millis(3_000));
+            let _ = conn.query_row("PRAGMA journal_mode = WAL;", [], |r| r.get::<_, String>(0));
+            for pragma in [
+                "PRAGMA synchronous = NORMAL;",
+                "PRAGMA temp_store = MEMORY;",
+                "PRAGMA mmap_size = 67108864;",
+                "PRAGMA cache_size = -8000;",
+            ] {
+                let _ = conn.execute_batch(pragma);
+            }
+        } else {
+            let _ = conn.execute_batch("PRAGMA temp_store = MEMORY;");
+            let _ = conn.execute_batch("PRAGMA cache_size = -8000;");
+        }
+
         conn.execute_batch(
-            "PRAGMA journal_mode = WAL;
-             CREATE TABLE IF NOT EXISTS kv_cache (
+            "CREATE TABLE IF NOT EXISTS kv_cache (
                  namespace TEXT NOT NULL,
                  cache_key TEXT NOT NULL,
                  payload_json TEXT NOT NULL,
@@ -120,6 +148,7 @@ impl CacheStore {
         Ok(Self {
             conn: Mutex::new(conn),
             fts_enabled,
+            db_path,
         })
     }
 
@@ -542,6 +571,69 @@ impl CacheStore {
         }
         Ok(removed)
     }
+
+    /// Returns lightweight SQLite runtime performance and footprint stats.
+    pub fn perf_stats(&self) -> CachePerfStats {
+        let guard = match self.conn.lock() {
+            Ok(g) => g,
+            Err(_) => return CachePerfStats::default(),
+        };
+        let wal_enabled = guard
+            .query_row("PRAGMA journal_mode;", [], |r| r.get::<_, String>(0))
+            .map(|m| m.eq_ignore_ascii_case("wal"))
+            .unwrap_or(false);
+        let page_size = guard
+            .query_row("PRAGMA page_size;", [], |r| r.get::<_, i64>(0))
+            .map(|v| v.max(0) as u64)
+            .unwrap_or(0);
+        let page_count = guard
+            .query_row("PRAGMA page_count;", [], |r| r.get::<_, i64>(0))
+            .map(|v| v.max(0) as u64)
+            .unwrap_or(0);
+        let cache_entries = guard
+            .query_row("SELECT COUNT(*) FROM kv_cache", [], |r| r.get::<_, i64>(0))
+            .map(|v| v.max(0) as u64)
+            .unwrap_or(0);
+        let indexed_videos = guard
+            .query_row("SELECT COUNT(*) FROM video_history", [], |r| r.get::<_, i64>(0))
+            .map(|v| v.max(0) as u64)
+            .unwrap_or(0);
+
+        let disk_bytes = self.db_path.as_ref().map_or(0u64, |p| {
+            let base = p.to_string_lossy();
+            let main = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+            let wal = std::fs::metadata(format!("{base}-wal"))
+                .map(|m| m.len())
+                .unwrap_or(0);
+            let shm = std::fs::metadata(format!("{base}-shm"))
+                .map(|m| m.len())
+                .unwrap_or(0);
+            main.saturating_add(wal).saturating_add(shm)
+        });
+        let db_bytes = if disk_bytes > 0 {
+            disk_bytes
+        } else {
+            page_size.saturating_mul(page_count)
+        };
+
+        CachePerfStats {
+            wal_enabled,
+            page_size,
+            db_bytes,
+            cache_entries,
+            indexed_videos,
+        }
+    }
+
+    /// Runs `PRAGMA optimize;` so SQLite refreshes query planner statistics cheaply.
+    pub fn optimize(&self) -> Result<(), CoreError> {
+        let guard = self
+            .conn
+            .lock()
+            .map_err(|_| CoreError::Storage("cache mutex poisoned".into()))?;
+        guard.execute_batch("PRAGMA optimize;")?;
+        Ok(())
+    }
 }
 
 fn pick_non_empty<'a>(candidate: &'a str, fallback: &'a str) -> String {
@@ -700,5 +792,49 @@ mod tests {
         assert!(store.search_videos("Very Old", 5).unwrap().is_empty());
         assert_eq!(store.clear_index().unwrap(), 2);
         assert_eq!(store.index_stats().unwrap().indexed_videos, 0);
+    }
+
+    #[test]
+    fn file_db_enables_wal_pragmas_reports_perf_stats_and_optimizes() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "ytforge_cache_perf_{}_{}",
+            std::process::id(),
+            unique
+        ));
+        let db_path = dir.join("cache.sqlite");
+
+        {
+            let store = CacheStore::open(&db_path).unwrap();
+            store
+                .put_raw("dearrow", "vid-wal", r#"{"title":"Fast"}"#, 300)
+                .unwrap();
+            store
+                .upsert_video_index(
+                    &VideoIndexEntry {
+                        video_id: "vid-wal".into(),
+                        original_title: "WAL Mode Check".into(),
+                        channel: "YTForge".into(),
+                        ..Default::default()
+                    },
+                    100,
+                    30,
+                )
+                .unwrap();
+
+            let stats = store.perf_stats();
+            assert!(stats.wal_enabled, "file-backed DB should enable WAL mode");
+            assert!(stats.page_size > 0, "SQLite page_size should be reported");
+            assert!(stats.db_bytes > 0, "file-backed DB should report non-zero db_bytes");
+            assert_eq!(stats.cache_entries, 1);
+            assert_eq!(stats.indexed_videos, 1);
+
+            store.optimize().unwrap();
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

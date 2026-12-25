@@ -3,8 +3,9 @@
 //! timeouts, 429 backoff, and extensible `FilterPipeline` integration.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,48 @@ pub struct BatchEnrichResponse {
     pub cache_hit_videos: usize,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct FetcherMetrics {
+    pub total_requests: u64,
+    pub coalesced_hits: u64,
+    pub cache_hit_videos: u64,
+    pub network_fetches: u64,
+    pub avg_latency_ms: u64,
+}
+
+#[derive(Default)]
+struct FetcherMetricsInner {
+    total_requests: AtomicU64,
+    coalesced_hits: AtomicU64,
+    cache_hit_videos: AtomicU64,
+    network_fetches: AtomicU64,
+    total_latency_ms: AtomicU64,
+    latency_samples: AtomicU64,
+}
+
+impl FetcherMetricsInner {
+    fn snapshot(&self) -> FetcherMetrics {
+        let total_latency = self.total_latency_ms.load(Ordering::Relaxed);
+        let samples = self.latency_samples.load(Ordering::Relaxed);
+        FetcherMetrics {
+            total_requests: self.total_requests.load(Ordering::Relaxed),
+            coalesced_hits: self.coalesced_hits.load(Ordering::Relaxed),
+            cache_hit_videos: self.cache_hit_videos.load(Ordering::Relaxed),
+            network_fetches: self.network_fetches.load(Ordering::Relaxed),
+            avg_latency_ms: if samples > 0 {
+                total_latency / samples
+            } else {
+                0
+            },
+        }
+    }
+
+    fn record_latency_ms(&self, ms: u64) {
+        self.total_latency_ms.fetch_add(ms, Ordering::Relaxed);
+        self.latency_samples.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
 type InflightMap = HashMap<String, broadcast::Sender<Arc<EnrichedVideo>>>;
 
 #[derive(Clone)]
@@ -39,6 +82,7 @@ pub struct UnifiedFetcher {
     sponsorblock: SponsorBlockClient,
     pipeline: Arc<FilterPipeline>,
     inflight: Arc<Mutex<InflightMap>>,
+    metrics: Arc<FetcherMetricsInner>,
 }
 
 impl UnifiedFetcher {
@@ -46,9 +90,10 @@ impl UnifiedFetcher {
         let http = Client::builder()
             .timeout(Duration::from_millis(config.http_timeout_ms))
             .connect_timeout(Duration::from_millis(config.connect_timeout_ms))
-            .pool_max_idle_per_host(6)
-            .pool_idle_timeout(Duration::from_secs(60))
+            .pool_max_idle_per_host(8)
+            .pool_idle_timeout(Duration::from_secs(90))
             .tcp_keepalive(Duration::from_secs(30))
+            .tcp_nodelay(true)
             .build()?;
         let dearrow = DeArrowClient::with_client(&config, http.clone());
         let ryd = RydClient::with_client(&config, http.clone());
@@ -61,7 +106,12 @@ impl UnifiedFetcher {
             sponsorblock,
             pipeline: Arc::new(FilterPipeline::with_defaults()),
             inflight: Arc::new(Mutex::new(HashMap::new())),
+            metrics: Arc::new(FetcherMetricsInner::default()),
         })
+    }
+
+    pub fn metrics(&self) -> FetcherMetrics {
+        self.metrics.snapshot()
     }
 
     pub fn with_pipeline(mut self, pipeline: FilterPipeline) -> Self {
@@ -102,6 +152,8 @@ impl UnifiedFetcher {
             return empty;
         }
 
+        let started = Instant::now();
+        self.metrics.total_requests.fetch_add(1, Ordering::Relaxed);
         let coalesce_key = Self::inflight_key(trimmed, settings);
 
         // Check if an identical request is already in-flight; subscribe if so.
@@ -119,12 +171,20 @@ impl UnifiedFetcher {
 
         if let Some(mut rx) = maybe_rx {
             if let Ok(shared) = rx.recv().await {
+                self.metrics.coalesced_hits.fetch_add(1, Ordering::Relaxed);
+                self.metrics
+                    .record_latency_ms(started.elapsed().as_millis() as u64);
                 return (*shared).clone();
             }
             // Leader dropped without result; fall through to compute directly (fail-open).
         }
 
         let result = self.fetch_uncached_or_cached(trimmed, settings).await;
+        if !result.cache_hits.is_empty() {
+            self.metrics.cache_hit_videos.fetch_add(1, Ordering::Relaxed);
+        }
+        self.metrics
+            .record_latency_ms(started.elapsed().as_millis() as u64);
         let arc_result = Arc::new(result.clone());
 
         if let Ok(mut map) = self.inflight.lock() {
@@ -209,6 +269,7 @@ impl UnifiedFetcher {
         let client_da = self.dearrow.clone();
         let timeout_da = Duration::from_millis(self.config.dearrow_timeout_ms);
         let enabled_da = settings.dearrow_enabled;
+        let metrics_da = Arc::clone(&self.metrics);
         let da_handle = tokio::spawn(async move {
             if !enabled_da {
                 return (false, None, None);
@@ -217,6 +278,9 @@ impl UnifiedFetcher {
                 cache_da.get_json::<Option<DeArrowBranding>>("dearrow", &video_id_da)
             {
                 return (true, val, None);
+            }
+            if !client_da.is_in_backoff() {
+                metrics_da.network_fetches.fetch_add(1, Ordering::Relaxed);
             }
             match tokio::time::timeout(timeout_da, client_da.get_branding(&video_id_da)).await {
                 Ok(Ok(val)) => {
@@ -238,12 +302,16 @@ impl UnifiedFetcher {
         let client_ryd = self.ryd.clone();
         let timeout_ryd = Duration::from_millis(self.config.ryd_timeout_ms);
         let enabled_ryd = settings.ryd_enabled;
+        let metrics_ryd = Arc::clone(&self.metrics);
         let ryd_handle = tokio::spawn(async move {
             if !enabled_ryd {
                 return (false, None, None);
             }
             if let Ok(Some(val)) = cache_ryd.get_json::<RydVotes>("ryd", &video_id_ryd) {
                 return (true, Some(val), None);
+            }
+            if !client_ryd.is_in_backoff() {
+                metrics_ryd.network_fetches.fetch_add(1, Ordering::Relaxed);
             }
             match tokio::time::timeout(timeout_ryd, client_ryd.get_votes(&video_id_ryd)).await {
                 Ok(Ok(val)) => {
@@ -261,6 +329,7 @@ impl UnifiedFetcher {
         let timeout_sb = Duration::from_millis(self.config.sponsorblock_timeout_ms);
         let enabled_sb = settings.sponsorblock_enabled;
         let cats_sb = settings.sponsorblock_categories.clone();
+        let metrics_sb = Arc::clone(&self.metrics);
         let sb_handle = tokio::spawn(async move {
             if !enabled_sb {
                 return (false, Vec::new(), None);
@@ -268,6 +337,9 @@ impl UnifiedFetcher {
             let key = format!("{video_id_sb}:{}", cats_sb.join(","));
             if let Ok(Some(val)) = cache_sb.get_json::<Vec<SponsorSegment>>("sponsorblock", &key) {
                 return (true, val, None);
+            }
+            if !client_sb.is_in_backoff() {
+                metrics_sb.network_fetches.fetch_add(1, Ordering::Relaxed);
             }
             let actions = vec!["skip".into(), "poi".into(), "chapter".into(), "mute".into()];
             match tokio::time::timeout(
@@ -495,5 +567,40 @@ mod tests {
         assert!(r2.dearrow.is_some());
         // Only 2 HTTP calls (DeArrow + SponsorBlock), RYD skipped!
         assert_eq!(hits.load(Ordering::SeqCst), hits_after_first + 2);
+    }
+
+    #[tokio::test]
+    async fn metrics_track_requests_coalescing_cache_hits_and_network_fetches() {
+        let hits = Arc::new(AtomicUsize::new(0));
+        let base = spawn_mock_server(Arc::clone(&hits), 80, false).await;
+
+        let mut cfg = AppConfig::default();
+        cfg.sponsorblock_base_url = base.clone();
+        cfg.ryd_base_url = base;
+        let cache = Arc::new(CacheStore::open_in_memory().unwrap());
+        let fetcher = Arc::new(UnifiedFetcher::new(cfg, cache).unwrap());
+        let settings = UserSettings::default();
+
+        // 3 concurrent calls -> 1 leader (3 network fetches) + 2 coalesced hits
+        let (_a, _b, _c) = tokio::join!(
+            fetcher.enrich_one("vidM", &settings),
+            fetcher.enrich_one("vidM", &settings),
+            fetcher.enrich_one("vidM", &settings),
+        );
+        let m1 = fetcher.metrics();
+        assert_eq!(m1.total_requests, 3);
+        assert_eq!(m1.coalesced_hits, 2);
+        assert_eq!(m1.cache_hit_videos, 0);
+        assert_eq!(m1.network_fetches, 3);
+        assert!(m1.avg_latency_ms > 0);
+
+        // Subsequent sequential call -> 100% cache hit, no new network fetches
+        let cached = fetcher.enrich_one("vidM", &settings).await;
+        assert!(!cached.cache_hits.is_empty());
+        let m2 = fetcher.metrics();
+        assert_eq!(m2.total_requests, 4);
+        assert_eq!(m2.coalesced_hits, 2);
+        assert_eq!(m2.cache_hit_videos, 1);
+        assert_eq!(m2.network_fetches, 3);
     }
 }

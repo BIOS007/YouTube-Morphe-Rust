@@ -1,10 +1,18 @@
-# YouTube Morphe Rust (`YTForge v0.5.3`)
+# YouTube Morphe Rust (`YTForge v0.6.0`)
 
 All-in-one **Morphe Patch Source (`.mpp`)** combining **`MorpheApp/morphe-patches v2.7.0`** (GPL-3.0, incl. `GmsCore support`) + **Rust Native Loader (`libytforge.so`)** + **Hybrid Plugin Runtime (QuickJS `.js` + `wasmi 2.0` `.wasm`)** inspired by Sunbird's thin-patch / thick-runtime architecture.
 
 Works as a **1-tap single patch source** right under **YouTube** in Morphe Manager (`https://github.com/BIOS007/YouTube-Morphe-Rust`) — delivering Morphe's ad-blocking/GmsCore/core mods plus YTForge's pooled Rust engine, SQLite TTL + **FTS5 full-text search** cache, **pure-Rust Stream Inspector / 4x Range Downloader / ISO-BMFF Remuxer**, DeArrow, Return YouTube Dislike, SponsorBlock, QuickJS + WebAssembly plugins, Share-sheet **YTForge Inspect**, and clean bilingual Settings UI.
 
-> **Honest Scope Note:** In YouTube Morphe + YTForge, **only the YTForge companion engine** (Unified Async Fetcher, Stream Inspector/Downloader/MP4 Remuxer, DeArrow, RYD, SponsorBlock, FilterPipeline, SQLite TTL + FTS5 cache, QuickJS, `wasmi`, UI-wire) runs in Rust (`10–19 ms` warm-DB cold-process init; `11 ms` on MuMu `v0.5.1` & `iQOO Z9 Turbo` Android `16`; `13 ms` on MuMu `v0.5.2`; `44 ms` post-update first boot on `v0.5.3`; `183 ms` first-run DB schema creation; instant SQLite cache hits). Roughly **95%** of the YouTube UI and player remains Google's Java/Kotlin + Litho + `libgoogle3.so`. If you want maximum size & RAM savings instead, see standalone **`RustForgeYT v1.2.0`** (`F:\Dowload\Project\YouTube-Rust-Client`: `7.94 MiB` APK, `112.3 MB PSS` RAM — **71.7% less** than official YouTube `21.51.370` at `397.5 MB PSS`).
+> **Honest Scope Note:** In YouTube Morphe + YTForge, **only the YTForge companion engine** (Unified Async Fetcher + metrics, Stream Inspector/Downloader/MP4 Remuxer, DeArrow, RYD, SponsorBlock, FilterPipeline, opt-in localhost Loopback Filter Proxy, SQLite WAL/mmap TTL + FTS5 cache, QuickJS, `wasmi`, UI-wire) runs in Rust (`10–19 ms` warm-DB cold-process init; **`10 ms` median on MuMu `v0.6.0`**; `11 ms` on MuMu `v0.5.1` & `iQOO Z9 Turbo` Android `16`; `13 ms` on MuMu `v0.5.2`; `44 ms` post-update first boot on `v0.5.3`; `183 ms` first-run DB schema creation; instant SQLite cache hits). Roughly **95%** of the YouTube UI and player remains Google's Java/Kotlin + Litho + `libgoogle3.so`. If you want maximum size & RAM savings instead, see standalone **`RustForgeYT v1.2.0`** (`F:\Dowload\Project\YouTube-Rust-Client`: `7.94 MiB` APK, `112.3 MB PSS` RAM — **71.7% less** than official YouTube `21.51.370` at `397.5 MB PSS`).
+
+## What's New in `v0.6.0` (Phase 4 — Deep Rust Optimization, Telemetry & Loopback Filter Proxy)
+
+- **SQLite WAL/mmap Tuning & `CachePerfStats` (`crates/ytforge-core/src/cache.rs`, zero new crates)**: File-backed DB open now enables `busy_timeout = 3000ms`, `journal_mode = WAL`, `synchronous = NORMAL`, `temp_store = MEMORY`, `mmap_size = 64 MiB`, and `cache_size = -8000` (gracefully ignored on in-memory DBs or restricted filesystems). Added `CachePerfStats` (`wal_enabled`, `page_size`, `db_bytes`, `cache_entries`, `indexed_videos`) and `optimize()` (`PRAGMA optimize;`).
+- **Tuned HTTP Pool & Lock-Free `FetcherMetrics` (`crates/ytforge-core/src/fetcher.rs`)**: Raised `pool_max_idle_per_host(8)`, `pool_idle_timeout(90s)`, `tcp_keepalive(30s)`, and `tcp_nodelay(true)` (existing `rustls-tls`, zero new deps). Tracks `total_requests`, `coalesced_hits`, `cache_hit_videos`, `network_fetches`, and `avg_latency_ms` via `AtomicU64`.
+- **Opt-In Localhost Loopback Filter Proxy (`crates/ytforge-core/src/proxy.rs`, pure Rust / zero new crates)**: Binds strictly to `127.0.0.1:0` (default **OFF**, Developer Mode toggle, zero TLS MITM / zero cert-pinning or DRM bypass). Exposes `GET /health`, `GET /stats`, `POST /filter/json` (runs `FilterPipeline` + strips ANSI markers + drops 0ms skip segments), and SSRF-guarded `GET /proxy?url=` (`403` on loopback/private/`file://`, `X-YTForge-Proxy: loopback-v0.6.0`).
+- **Developer Mode Telemetry & Coarse-Grained JNI (`ui_wire.rs`, `state.rs`, `lib.rs`, `YtForgeNative.java`)**: Simple Mode stays **100% jargon-free**; Developer Mode adds `Performance & Telemetry` (`Loopback Proxy`, `SQLite Engine`, `Fetcher Pool`, `Optimize SQLite` button). Added `nativeGetPerfStats()` and `nativeSetLoopbackProxy(boolean)` (**`16/16` JNI exports** verified via `llvm-nm -D` on `arm64-v8a` & `x86_64`).
+- **Verified (`35/35` tests, lean `+1.14%` `.so`, live MuMu benchmark — see [`docs/BENCHMARK_v060.md`](docs/BENCHMARK_v060.md))**: `cargo test --workspace` **`35 passed; 0 failed`** (`ytforge-core`: `32`, `ytforge-runtime`: `3`); `arm64-v8a/libytforge.so` `5,734,336 B` (**`+63.4 KiB`** vs `v0.5.3`), `x86_64/libytforge.so` `6,631,816 B` (**`+80.5 KiB`**); combined `patches-0.6.0.mpp` `30,469,431 B` (`29.06 MiB`, `SHA256: D78B5020C083C10D38068F84A402D5AAFCFF47B2388212D9133CFE5B215A16A7`); `morphe-desktop 2.8.0` `21.35.448` **`144/144` (`failed=0`)** on both `x86_64` & `arm64-v8a`; MuMu live **Cold Start `1,470 ms` median (`-309 ms` / `-17.37%` vs `v0.5.3`)**, `init=10 ms`, `Native Heap alloc +190 KB`, `WAL` live, `Loopback Proxy` `/health` `200` / `/filter/json` `200` / `/proxy` SSRF `403`, `0` crashes.
 
 ## What's New in `v0.5.3` (Phase 3 Rust Offload — Pure-Rust Stream Inspector, Downloader & MP4 Remuxer)
 
@@ -35,8 +43,8 @@ Works as a **1-tap single patch source** right under **YouTube** in Morphe Manag
 ## Repository Visibility (Public)
 
 `https://github.com/BIOS007/YouTube-Morphe-Rust` is **`PUBLIC`**!
-- **Android Morphe Manager (1-Tap All-in-One)**: Add GitHub source `https://github.com/BIOS007/YouTube-Morphe-Rust` → go to **Apps → YouTube** → pick **YTForge Rust Loader Patches (`v0.5.3`)** → **Patch**!
-- **ไทย (ย่อ)**: Repo เปิดเป็น **Public** แล้ว! ใส่ลิงก์ `https://github.com/BIOS007/YouTube-Morphe-Rust` ใน **Morphe Manager → Sources** แล้วเลือกแพตช์ **`YouTube`** ด้วยแหล่ง **`YTForge Rust Loader Patches` (`0.5.3`)** รอบเดียวจบเลย (รวม `Morphe v2.7.0` + `GmsCore support` + `YTForge` ไว้ในไฟล์เดียวแล้ว!)
+- **Android Morphe Manager (1-Tap All-in-One)**: Add GitHub source `https://github.com/BIOS007/YouTube-Morphe-Rust` → go to **Apps → YouTube** → pick **YTForge Rust Loader Patches (`v0.6.0`)** → **Patch**!
+- **ไทย (ย่อ)**: Repo เปิดเป็น **Public** แล้ว! ใส่ลิงก์ `https://github.com/BIOS007/YouTube-Morphe-Rust` ใน **Morphe Manager → Sources** แล้วเลือกแพตช์ **`YouTube`** ด้วยแหล่ง **`YTForge Rust Loader Patches` (`0.6.0`)** รอบเดียวจบเลย (รวม `Morphe v2.7.0` + `GmsCore support` + `YTForge` ไว้ในไฟล์เดียวแล้ว!)
 
 ## Highlights from `v0.3.0`
 
@@ -47,13 +55,14 @@ Works as a **1-tap single patch source** right under **YouTube** in Morphe Manag
 
 ## Documentation
 
+- **`v0.6.0` Benchmark & Live QA Report (vs `v0.5.3` & Stock `21.51.370`)**: [`docs/BENCHMARK_v060.md`](docs/BENCHMARK_v060.md)
 - **Thai End-User Guide (PC + Android Morphe Manager)**: [`docs/PATCH_GUIDE_TH.md`](docs/PATCH_GUIDE_TH.md)
 - **Live QA & Measurement Report**: [`docs/USER_QA_REPORT.md`](docs/USER_QA_REPORT.md)
 - **1-Command Windows Patcher**: [`scripts/patch-youtube.ps1`](scripts/patch-youtube.ps1)
 
 ## Quick Patch (Recommended for Users)
 
-Requires Java 21, `morphe-desktop-2.8.0-all.jar` at `F:\Dowload\Project\Tools\Morphe\`, a built `patches-0.5.3.mpp` (or `patches-0.5.3-combined.mpp`), and a base APK (auto-checks `F:\Dowload\YouTube\YouTube-21.35.448-patches-2.6.0.apk`):
+Requires Java 21, `morphe-desktop-2.8.0-all.jar` at `F:\Dowload\Project\Tools\Morphe\`, a built `patches-0.6.0.mpp` (or `patches-0.6.0-combined.mpp`), and a base APK (auto-checks `F:\Dowload\YouTube\YouTube-21.35.448-patches-2.6.0.apk`):
 
 ```powershell
 # Android phone (arm64-v8a single-ABI; supports .apk, .apkm, .apks, .xapk)
@@ -82,7 +91,7 @@ Requires Java 21, `morphe-desktop-2.8.0-all.jar` at `F:\Dowload\Project\Tools\Mo
 
 ## Architecture
 
-- **`crates/ytforge-core`**: Unified async fetcher + connection pool (`fetcher.rs`), metadata filter pipeline (`pipeline.rs`), **pure-Rust stream inspector / 4x Range downloader / ISO-BMFF MP4 & fMP4 remuxer (`streams.rs`)**, DeArrow (`SHA-256` prefix lookup), RYD (with 429 backoff), SponsorBlock (skip + non-skip actionTypes + 429 backoff), bundled SQLite TTL + **FTS5 full-text search & transcript cache**, HTTPS + FIPS 180-4 SHA-256 plugin registry verifier (`index.json`, `runtime: "js" | "wasm"`), TH/EN localization, and JSON UI-op wire schema (`ui_wire`).
+- **`crates/ytforge-core`**: Unified async fetcher + connection pool & atomic metrics (`fetcher.rs`), metadata filter pipeline (`pipeline.rs`), **opt-in localhost Loopback Filter Proxy with SSRF guard (`proxy.rs`)**, **pure-Rust stream inspector / 4x Range downloader / ISO-BMFF MP4 & fMP4 remuxer (`streams.rs`)**, DeArrow (`SHA-256` prefix lookup), RYD (with 429 backoff), SponsorBlock (skip + non-skip actionTypes + 429 backoff), bundled SQLite WAL/mmap TTL + **FTS5 full-text search & transcript cache (`cache.rs`)**, HTTPS + FIPS 180-4 SHA-256 plugin registry verifier (`index.json`, `runtime: "js" | "wasm"`), TH/EN localization, and JSON UI-op wire schema (`ui_wire`).
 - **`crates/ytforge-runtime`**: Hybrid plugin sandbox combining **QuickJS (`rquickjs 0.15`)** for `.js` plugins and **WebAssembly (`wasmi 2.0`)** fuel-metered `.wasm` interpreter plugins (zero JIT / W^X — Android-safe) with shared capability gates (`http_public`, `storage`, `ui_toast`, `player_read`).
 - **`crates/ytforge-loader`**: `libytforge.so` (`arm64-v8a` + `x86_64`) exposing JNI functions (including `nativeSetLanguage`) to `app.ytforge.bridge.YtForgeNative`.
 - **`extensions/ytforge-bridge`**: Dependency-free Java DEX extension (`ytforge-bridge.mpe`) that loads `libytforge.so`, installs a localized App Shortcut (`YTForge`), supports `ACTION_OPEN_SETTINGS` and `ACTION_INSPECT_VIDEO`, manages the optional draggable floating mini-pill (no `SYSTEM_ALERT_WINDOW` permission), and renders Rust UI-op screens.
@@ -96,13 +105,13 @@ Requires Java 21, `morphe-desktop-2.8.0-all.jar` at `F:\Dowload\Project\Tools\Mo
 
 Outputs:
 - `patches/src/main/resources/ytforge/lib/{arm64-v8a,x86_64}/libytforge.so`
-- `patches/build/libs/patches-0.5.3.mpp`
+- `patches/build/libs/patches-0.6.0.mpp`
 - `patches-list.json`
 
-To produce the All-in-One Morphe Manager bundle (`Morphe v2.7.0` + `YTForge v0.5.3`):
+To produce the All-in-One Morphe Manager bundle (`Morphe v2.7.0` + `YTForge v0.6.0`):
 
 ```powershell
-.\scripts\build-combined-mpp.ps1 -YtForgeMpp "patches\build\libs\patches-0.5.3.mpp" -OutMpp "patches\build\libs\patches-0.5.3-combined.mpp" -ManifestVersion "0.5.3"
+.\scripts\build-combined-mpp.ps1 -YtForgeMpp "patches\build\libs\patches-0.6.0.mpp" -OutMpp "patches\build\libs\patches-0.6.0-combined.mpp" -ManifestVersion "0.6.0"
 ```
 
 ## Manual `morphe-desktop` Command
@@ -110,7 +119,7 @@ To produce the All-in-One Morphe Manager bundle (`Morphe v2.7.0` + `YTForge v0.5
 ```powershell
 java -jar "F:\Dowload\Project\Tools\Morphe\morphe-desktop-2.8.0-all.jar" patch `
   -f `
-  -p "patches\build\libs\patches-0.5.3-combined.mpp" `
+  -p "patches\build\libs\patches-0.6.0-combined.mpp" `
   --striplibs arm64-v8a `
   -o "dist\youtube-morphe-ytforge-arm64-v8a.apk" `
   "F:\Dowload\morphe-data\original-apks\com.google.android.youtube-21.35.448.apk"

@@ -4,6 +4,7 @@ pub mod error;
 pub mod fetcher;
 pub mod integrations;
 pub mod pipeline;
+pub mod proxy;
 pub mod registry;
 pub mod streams;
 pub mod ui_wire;

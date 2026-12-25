@@ -3,8 +3,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::cache::{CacheStats, IndexStats};
+use crate::cache::{CachePerfStats, CacheStats, IndexStats};
 use crate::config::{UserSettings, SOURCE_APK_VERSION, YTFORGE_VERSION};
+use crate::fetcher::FetcherMetrics;
+use crate::proxy::ProxyStats;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UiScreen {
@@ -193,9 +195,54 @@ fn nav_tabs(active_id: &str, th: bool) -> Vec<UiTab> {
     ]
 }
 
+fn format_bytes_human(bytes: u64) -> String {
+    if bytes >= 1024 * 1024 {
+        format!("{:.2} MiB", bytes as f64 / (1024.0 * 1024.0))
+    } else if bytes >= 1024 {
+        format!("{:.1} KiB", bytes as f64 / 1024.0)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
 pub fn build_settings_screen(
     settings: &UserSettings,
     cache: &CacheStats,
+    plugin_count: usize,
+    last_status: &str,
+    abi: &str,
+    host_version: &str,
+    device_lang: &str,
+) -> UiScreen {
+    build_settings_screen_full(
+        settings,
+        cache,
+        &CachePerfStats::default(),
+        &FetcherMetrics::default(),
+        &ProxyStats {
+            running: false,
+            listen_addr: String::new(),
+            port: 0,
+            total_requests: 0,
+            filtered_responses: 0,
+            blocked_requests: 0,
+            last_error: None,
+        },
+        plugin_count,
+        last_status,
+        abi,
+        host_version,
+        device_lang,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn build_settings_screen_full(
+    settings: &UserSettings,
+    cache: &CacheStats,
+    cache_perf: &CachePerfStats,
+    fetcher_metrics: &FetcherMetrics,
+    proxy_stats: &ProxyStats,
     plugin_count: usize,
     last_status: &str,
     abi: &str,
@@ -385,6 +432,38 @@ pub fn build_settings_screen(
                         .into(),
                         checked: settings.filter_pipeline_enabled,
                     },
+                    UiNode::Toggle {
+                        id: "toggle_loopback_proxy".into(),
+                        label: pick(
+                            th,
+                            "Loopback Filter Proxy (127.0.0.1)",
+                            "Loopback Filter Proxy (127.0.0.1)",
+                        )
+                        .into(),
+                        description: {
+                            let state_label = if proxy_stats.running {
+                                format!("ON (127.0.0.1:{})", proxy_stats.port)
+                            } else {
+                                "OFF".to_string()
+                            };
+                            if th {
+                                format!(
+                                    "{state_label} • req {} / filtered {} / blocked {} (พร็อกซีภายในเครื่องเท่านั้น ไม่มี TLS MITM)",
+                                    proxy_stats.total_requests,
+                                    proxy_stats.filtered_responses,
+                                    proxy_stats.blocked_requests
+                                )
+                            } else {
+                                format!(
+                                    "{state_label} • req {} / filtered {} / blocked {} (localhost-only, no TLS MITM)",
+                                    proxy_stats.total_requests,
+                                    proxy_stats.filtered_responses,
+                                    proxy_stats.blocked_requests
+                                )
+                            }
+                        },
+                        checked: settings.loopback_proxy_enabled,
+                    },
                 ],
             },
             UiSection {
@@ -418,6 +497,62 @@ pub fn build_settings_screen(
                         )
                         .into(),
                         checked: true,
+                    },
+                ],
+            },
+            UiSection {
+                title: pick(
+                    th,
+                    "ประสิทธิภาพและเทเลเมทรี (Performance & Telemetry)",
+                    "Performance & Telemetry",
+                )
+                .into(),
+                nodes: vec![
+                    UiNode::StatusRow {
+                        label: "Loopback Proxy".into(),
+                        value: format!(
+                            "{} • req {} / filtered {} / blocked {}",
+                            if proxy_stats.running {
+                                format!("ON (127.0.0.1:{})", proxy_stats.port)
+                            } else {
+                                "OFF".to_string()
+                            },
+                            proxy_stats.total_requests,
+                            proxy_stats.filtered_responses,
+                            proxy_stats.blocked_requests
+                        ),
+                    },
+                    UiNode::StatusRow {
+                        label: "SQLite Engine".into(),
+                        value: format!(
+                            "{} • {}B page • {} • {} kv / {} idx",
+                            if cache_perf.wal_enabled { "WAL" } else { "DELETE" },
+                            cache_perf.page_size,
+                            format_bytes_human(cache_perf.db_bytes),
+                            cache_perf.cache_entries,
+                            cache_perf.indexed_videos
+                        ),
+                    },
+                    UiNode::StatusRow {
+                        label: "Fetcher Pool".into(),
+                        value: format!(
+                            "{} req • {} coalesced • {} cache_hits • {} net • {} avg ms",
+                            fetcher_metrics.total_requests,
+                            fetcher_metrics.coalesced_hits,
+                            fetcher_metrics.cache_hit_videos,
+                            fetcher_metrics.network_fetches,
+                            fetcher_metrics.avg_latency_ms
+                        ),
+                    },
+                    UiNode::ActionButton {
+                        id: "optimize_cache".into(),
+                        label: pick(
+                            th,
+                            "ปรับแต่ง SQLite (PRAGMA optimize)",
+                            "Optimize SQLite (PRAGMA optimize)",
+                        )
+                        .into(),
+                        style: "secondary".into(),
                     },
                 ],
             },
@@ -994,6 +1129,12 @@ mod tests {
             "native abi",
             "dearrow",
             "sponsorblock",
+            "loopback",
+            "proxy",
+            "pragma",
+            "mmap",
+            "telemetry",
+            "fetcher",
         ] {
             assert!(
                 !visible.contains(banned),
@@ -1068,7 +1209,38 @@ mod tests {
         let mut settings = UserSettings::default();
         settings.developer_mode = true;
 
-        let en_screen = build_settings_screen(&settings, &sample_cache(), 2, "ready", "arm64-v8a", "21.51.370", "en");
+        let en_screen = build_settings_screen_full(
+            &settings,
+            &sample_cache(),
+            &CachePerfStats {
+                wal_enabled: true,
+                page_size: 4096,
+                db_bytes: 32_768,
+                cache_entries: 3,
+                indexed_videos: 7,
+            },
+            &FetcherMetrics {
+                total_requests: 12,
+                coalesced_hits: 3,
+                cache_hit_videos: 5,
+                network_fetches: 9,
+                avg_latency_ms: 42,
+            },
+            &ProxyStats {
+                running: true,
+                listen_addr: "127.0.0.1:41234".into(),
+                port: 41234,
+                total_requests: 8,
+                filtered_responses: 4,
+                blocked_requests: 1,
+                last_error: None,
+            },
+            2,
+            "ready",
+            "arm64-v8a",
+            "21.51.370",
+            "en",
+        );
         assert_eq!(en_screen.tabs.len(), 3);
         assert_eq!(en_screen.tabs[0].label, "Settings");
         assert_eq!(en_screen.tabs[1].label, "Plugins");
@@ -1080,6 +1252,14 @@ mod tests {
         assert!(en_json.contains("Native ABI"));
         assert!(en_json.contains("SHA-256"));
         assert!(en_json.contains("429 backoff"));
+        assert!(en_json.contains("toggle_loopback_proxy"));
+        assert!(en_json.contains("ON (127.0.0.1:41234)"));
+        assert!(en_json.contains("Performance & Telemetry"));
+        assert!(en_json.contains("SQLite Engine"));
+        assert!(en_json.contains("WAL"));
+        assert!(en_json.contains("Fetcher Pool"));
+        assert!(en_json.contains("12 req"));
+        assert!(en_json.contains("optimize_cache"));
 
         let th_plugins = build_plugins_screen(&settings, &[], "ready", "th");
         assert_eq!(th_plugins.tabs.len(), 3);

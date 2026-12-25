@@ -6,13 +6,14 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::Serialize;
 use tokio::runtime::Runtime;
-use ytforge_core::cache::{CacheStore, IndexStats, VideoIndexEntry, VideoSearchHit};
-use ytforge_core::config::{AppConfig, UserSettings};
-use ytforge_core::fetcher::UnifiedFetcher;
+use ytforge_core::cache::{CachePerfStats, CacheStore, IndexStats, VideoIndexEntry, VideoSearchHit};
+use ytforge_core::config::{AppConfig, UserSettings, YTFORGE_VERSION};
+use ytforge_core::fetcher::{FetcherMetrics, UnifiedFetcher};
 use ytforge_core::integrations::dearrow::DeArrowBranding;
 use ytforge_core::integrations::ryd::RydVotes;
 use ytforge_core::integrations::sponsorblock::SponsorSegment;
 use ytforge_core::pipeline::EnrichedVideo;
+use ytforge_core::proxy::{LoopbackProxy, ProxyStats};
 use ytforge_core::registry::{
     compatible_entries, download_verified_plugin, download_verified_plugin_bytes,
     fetch_registry_index,
@@ -22,7 +23,7 @@ use ytforge_core::streams::{
     DEFAULT_DOWNLOAD_CONNECTIONS,
 };
 use ytforge_core::ui_wire::{
-    build_inspector_screen_full, build_plugins_screen, build_settings_screen,
+    build_inspector_screen_full, build_plugins_screen, build_settings_screen_full,
     normalize_lang_pref, resolve_lang, UiActionResult, UiScreen,
 };
 use ytforge_runtime::manager::PluginManager;
@@ -59,6 +60,16 @@ pub struct SearchIndexResponse {
     pub with_transcripts: u64,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct PerfSnapshot {
+    pub version: String,
+    pub abi: String,
+    pub host_version: String,
+    pub cache: CachePerfStats,
+    pub fetcher: FetcherMetrics,
+    pub proxy: ProxyStats,
+}
+
 struct MutableState {
     settings: UserSettings,
     device_lang: String,
@@ -85,6 +96,7 @@ pub struct YtForgeState {
     cache: Arc<CacheStore>,
     fetcher: UnifiedFetcher,
     streams: StreamEngine,
+    proxy: LoopbackProxy,
     inner: Mutex<MutableState>,
 }
 
@@ -156,12 +168,25 @@ impl YtForgeState {
         let fetcher = UnifiedFetcher::new(cfg.clone(), Arc::clone(&cache)).map_err(|e| e.to_string())?;
         let streams = StreamEngine::new(cfg.http_timeout_ms.max(30_000), cfg.connect_timeout_ms)
             .map_err(|e| e.to_string())?;
+        let proxy = LoopbackProxy::new().map_err(|e| format!("proxy init: {e}"))?;
         let rt = Runtime::new().map_err(|e| format!("tokio init: {e}"))?;
 
         let settings = load_settings(&settings_path);
         let disabled: HashSet<String> = settings.disabled_plugins.iter().cloned().collect();
         let mut plugins = PluginManager::new(plugins_dir, Arc::clone(&cache));
         let count = plugins.reload(&disabled).unwrap_or(0);
+
+        let mut last_status = format!("Loaded cleanly ({count} plugin(s))");
+        if settings.loopback_proxy_enabled {
+            match proxy.start_with_handle(rt.handle().clone()) {
+                Ok(port) => {
+                    last_status = format!("{last_status} • proxy 127.0.0.1:{port}");
+                }
+                Err(e) => {
+                    last_status = format!("{last_status} • proxy failed: {e}");
+                }
+            }
+        }
 
         Ok(Self {
             settings_path,
@@ -172,11 +197,12 @@ impl YtForgeState {
             cache,
             fetcher,
             streams,
+            proxy,
             inner: Mutex::new(MutableState {
                 settings,
                 device_lang: "en".into(),
                 plugins,
-                last_status: format!("Loaded cleanly ({count} plugin(s))"),
+                last_status,
                 last_video_id: "aqz-KE-bpKQ".into(),
                 has_lookup: false,
                 last_summary_title: "No lookup run yet".into(),
@@ -209,18 +235,55 @@ impl YtForgeState {
             .unwrap_or(false)
     }
 
+    pub fn get_perf_snapshot(&self) -> PerfSnapshot {
+        PerfSnapshot {
+            version: YTFORGE_VERSION.to_string(),
+            abi: self.abi.clone(),
+            host_version: self.host_version.clone(),
+            cache: self.cache.perf_stats(),
+            fetcher: self.fetcher.metrics(),
+            proxy: self.proxy.stats(),
+        }
+    }
+
+    pub fn toggle_proxy(&self, enabled: bool) -> ProxyStats {
+        let proxy_result = if enabled {
+            self.proxy.start_with_handle(self.rt.handle().clone())
+        } else {
+            self.proxy.stop();
+            Ok(0)
+        };
+        let stats = self.proxy.stats();
+        if let Ok(mut g) = self.inner.lock() {
+            g.settings.loopback_proxy_enabled = enabled;
+            save_settings(&self.settings_path, &g.settings);
+            g.last_status = match proxy_result {
+                Ok(port) if enabled => format!("Loopback Proxy ON (127.0.0.1:{port})"),
+                Ok(_) => "Loopback Proxy OFF".into(),
+                Err(e) => format!("Loopback Proxy error: {e}"),
+            };
+        }
+        stats
+    }
+
     pub fn render_screen(&self, screen_id: &str) -> UiScreen {
         let stats = self.cache.stats().unwrap_or(ytforge_core::cache::CacheStats {
             total_entries: 0,
             fresh_entries: 0,
             namespaces: vec![],
         });
+        let cache_perf = self.cache.perf_stats();
+        let fetcher_metrics = self.fetcher.metrics();
+        let proxy_stats = self.proxy.stats();
         let guard = match self.inner.lock() {
             Ok(g) => g,
             Err(_) => {
-                return build_settings_screen(
+                return build_settings_screen_full(
                     &UserSettings::default(),
                     &stats,
+                    &cache_perf,
+                    &fetcher_metrics,
+                    &proxy_stats,
                     0,
                     "state lock poisoned",
                     &self.abi,
@@ -295,9 +358,12 @@ impl YtForgeState {
                     &guard.device_lang,
                 )
             }
-            _ => build_settings_screen(
+            _ => build_settings_screen_full(
                 &guard.settings,
                 &stats,
+                &cache_perf,
+                &fetcher_metrics,
+                &proxy_stats,
                 guard.plugins.count(),
                 &guard.last_status,
                 &self.abi,
@@ -661,6 +727,57 @@ impl YtForgeState {
                     );
                 }
                 message = "Updated Filter Pipeline".into();
+            }
+            "toggle_loopback_proxy" => {
+                let enabled = value == "true";
+                let stats = self.toggle_proxy(enabled);
+                if enabled && !stats.running {
+                    ok = false;
+                    let err_txt = stats.last_error.unwrap_or_else(|| "bind failed".into());
+                    message = if th {
+                        format!("เปิด Loopback Proxy ไม่สำเร็จ: {err_txt}")
+                    } else {
+                        format!("Failed to start Loopback Proxy: {err_txt}")
+                    };
+                } else if enabled {
+                    message = if th {
+                        format!("เปิด Loopback Proxy แล้ว (127.0.0.1:{})", stats.port)
+                    } else {
+                        format!("Loopback Proxy ON (127.0.0.1:{})", stats.port)
+                    };
+                } else {
+                    message = if th {
+                        "ปิด Loopback Proxy แล้ว".into()
+                    } else {
+                        "Loopback Proxy OFF".into()
+                    };
+                }
+                toast = Some(message.clone());
+            }
+            "optimize_cache" => {
+                match self.cache.optimize() {
+                    Ok(()) => {
+                        let msg = if th {
+                            "ปรับแต่ง SQLite ด้วย PRAGMA optimize แล้ว".to_string()
+                        } else {
+                            "Optimized SQLite (PRAGMA optimize)".to_string()
+                        };
+                        if let Ok(mut g) = self.inner.lock() {
+                            g.last_status = msg.clone();
+                        }
+                        toast = Some(msg.clone());
+                        message = msg;
+                    }
+                    Err(e) => {
+                        ok = false;
+                        let msg = format!("Optimize SQLite failed: {e}");
+                        if let Ok(mut g) = self.inner.lock() {
+                            g.last_status = msg.clone();
+                        }
+                        toast = Some(msg.clone());
+                        message = msg;
+                    }
+                }
             }
             "toggle_floating_pill" => {
                 let enabled = value == "true";

@@ -72,6 +72,9 @@ pub struct UserSettings {
     pub developer_mode: bool,
     /// Developer Mode toggle: enables the extensible Rust Response/Metadata Filter Pipeline.
     pub filter_pipeline_enabled: bool,
+    /// Developer Mode toggle: enables the opt-in localhost-only Loopback Filter Proxy (`127.0.0.1`).
+    #[serde(default)]
+    pub loopback_proxy_enabled: bool,
     /// Maximum number of videos retained in the local SQLite FTS5 search index.
     pub fts_max_entries: usize,
     /// Retention window in days for indexed video history and cached transcripts.
@@ -94,6 +97,7 @@ impl Default for UserSettings {
             floating_pill_y: 260,
             developer_mode: false,
             filter_pipeline_enabled: false,
+            loopback_proxy_enabled: false,
             fts_max_entries: DEFAULT_FTS_MAX_ENTRIES,
             fts_retention_days: DEFAULT_FTS_RETENTION_DAYS,
             language: "auto".to_string(),
@@ -122,6 +126,7 @@ mod tests {
         assert!(s.sponsorblock_enabled);
         assert!(!s.floating_pill_enabled);
         assert!(!s.developer_mode);
+        assert!(!s.loopback_proxy_enabled);
         assert_eq!(s.language, "auto");
     }
 
@@ -142,6 +147,7 @@ mod tests {
         assert!(!upgraded.ryd_enabled);
         assert!(upgraded.floating_pill_enabled);
         assert!(!upgraded.developer_mode);
+        assert!(!upgraded.loopback_proxy_enabled);
         assert_eq!(upgraded.language, "auto");
         assert_eq!(upgraded.disabled_plugins, vec!["old-plugin"]);
     }
