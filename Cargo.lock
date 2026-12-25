@@ -1817,7 +1817,7 @@ dependencies = [
 
 [[package]]
 name = "ytforge-core"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "reqwest",
  "rusqlite",
@@ -1830,7 +1830,7 @@ dependencies = [
 
 [[package]]
 name = "ytforge-loader"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "jni",
  "serde",
@@ -1842,7 +1842,7 @@ dependencies = [
 
 [[package]]
 name = "ytforge-runtime"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "reqwest",
  "rquickjs",

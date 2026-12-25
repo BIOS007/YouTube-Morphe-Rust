@@ -101,6 +101,10 @@ pub struct UiActionResult {
     #[serde(default)]
     pub lang: String,
     pub floating_pill_enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub export_file_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub export_file_name: Option<String>,
 }
 
 /// Normalize a user language preference into `"auto"`, `"th"`, or `"en"`.
@@ -593,6 +597,41 @@ pub fn build_inspector_screen_with_search(
     index_stats: &IndexStats,
     device_lang: &str,
 ) -> UiScreen {
+    build_inspector_screen_full(
+        settings,
+        last_video_id,
+        last_summary_title,
+        last_summary_body,
+        last_summary_badge,
+        search_query,
+        search_results_body,
+        index_stats,
+        "",
+        "",
+        "",
+        "",
+        false,
+        device_lang,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn build_inspector_screen_full(
+    settings: &UserSettings,
+    last_video_id: &str,
+    last_summary_title: &str,
+    last_summary_body: &str,
+    last_summary_badge: &str,
+    search_query: &str,
+    search_results_body: &str,
+    index_stats: &IndexStats,
+    stream_url: &str,
+    stream_summary_body: &str,
+    stream_badge: &str,
+    download_status_body: &str,
+    can_export_download: bool,
+    device_lang: &str,
+) -> UiScreen {
     let lang = resolve_lang(&settings.language, device_lang);
     let th = lang == "th";
     let default_id = if last_video_id.is_empty() {
@@ -608,6 +647,25 @@ pub fn build_inspector_screen_with_search(
         }
     } else {
         search_results_body
+    };
+    let stream_body = if stream_summary_body.trim().is_empty() {
+        if th {
+            "วางลิงก์ไฟล์วิดีโอ เสียง หรือรายการเล่นโดยตรงเพื่อตรวจสอบและบันทึก"
+        } else {
+            "Paste a direct media or playlist link to inspect and save it."
+        }
+    } else {
+        stream_summary_body
+    };
+    let stream_badge_eff = if stream_badge.trim().is_empty() {
+        pick(th, "พร้อม", "READY")
+    } else {
+        stream_badge
+    };
+    let dl_body = if download_status_body.trim().is_empty() {
+        pick(th, "ยังไม่มีการดาวน์โหลด", "No download started yet")
+    } else {
+        download_status_body
     };
 
     if !settings.developer_mode {
@@ -670,6 +728,43 @@ pub fn build_inspector_screen_with_search(
                             badge: format_item_count(index_stats.indexed_videos, th),
                         },
                     ],
+                },
+                UiSection {
+                    title: pick(th, "บันทึกวิดีโอหรือเสียง", "Save Media").into(),
+                    nodes: {
+                        let mut n = vec![
+                            UiNode::TextInput {
+                                id: "stream_url_input".into(),
+                                label: pick(th, "ลิงก์ไฟล์วิดีโอหรือเสียงโดยตรง", "Direct video or audio link").into(),
+                                hint: "https://.../video.mp4".into(),
+                                value: stream_url.into(),
+                                action_id: "inspect_streams".into(),
+                                action_label: pick(th, "ตรวจลิงก์", "Check Link").into(),
+                            },
+                            UiNode::InfoCard {
+                                title: pick(th, "รายละเอียดไฟล์", "Media Details").into(),
+                                body: stream_body.into(),
+                                badge: stream_badge_eff.into(),
+                            },
+                            UiNode::ActionButton {
+                                id: "download_stream".into(),
+                                label: pick(th, "ดาวน์โหลดไฟล์", "Download File").into(),
+                                style: "primary".into(),
+                            },
+                            UiNode::StatusRow {
+                                label: pick(th, "สถานะ", "Status").into(),
+                                value: dl_body.into(),
+                            },
+                        ];
+                        if can_export_download {
+                            n.push(UiNode::ActionButton {
+                                id: "export_download".into(),
+                                label: pick(th, "บันทึกไปที่โฟลเดอร์ Downloads", "Save to Downloads").into(),
+                                style: "secondary".into(),
+                            });
+                        }
+                        n
+                    },
                 },
             ],
         };
@@ -759,6 +854,73 @@ pub fn build_inspector_screen_with_search(
                         style: "secondary".into(),
                     },
                 ],
+            },
+            UiSection {
+                title: pick(
+                    th,
+                    "ตรวจสอบสตรีม & ดาวน์โหลด (Pure-Rust)",
+                    "Native Rust Stream Inspector & Downloader",
+                )
+                .into(),
+                nodes: {
+                    let mut n = vec![
+                        UiNode::TextInput {
+                            id: "stream_url_input".into(),
+                            label: pick(
+                                th,
+                                "URL วิดีโอ/MP4/WebM/HLS (.m3u8) หรือ YouTube URL",
+                                "Direct MP4/WebM/HLS (.m3u8) URL, YouTube URL, or player JSON",
+                            )
+                            .into(),
+                            hint: "https://example.com/video.mp4".into(),
+                            value: stream_url.into(),
+                            action_id: "inspect_streams".into(),
+                            action_label: pick(th, "ตรวจสตรีม", "Inspect Streams").into(),
+                        },
+                        UiNode::InfoCard {
+                            title: pick(th, "รายการสตรีมที่พบ", "Detected Streams").into(),
+                            body: stream_body.into(),
+                            badge: stream_badge_eff.into(),
+                        },
+                        UiNode::ActionButton {
+                            id: "download_stream".into(),
+                            label: pick(
+                                th,
+                                "ดาวน์โหลดแบบ Range (4 Connections • Pure Rust)",
+                                "Download (4x Range • Pure Rust)",
+                            )
+                            .into(),
+                            style: "primary".into(),
+                        },
+                        UiNode::StatusRow {
+                            label: "Download / Remux".into(),
+                            value: dl_body.into(),
+                        },
+                        UiNode::ActionButton {
+                            id: "refresh_download".into(),
+                            label: pick(th, "รีเฟรชสถานะดาวน์โหลด", "Refresh Download Status").into(),
+                            style: "secondary".into(),
+                        },
+                        UiNode::ActionButton {
+                            id: "cancel_download".into(),
+                            label: pick(th, "ยกเลิกการดาวน์โหลด", "Cancel Download").into(),
+                            style: "secondary".into(),
+                        },
+                    ];
+                    if can_export_download {
+                        n.push(UiNode::ActionButton {
+                            id: "export_download".into(),
+                            label: pick(
+                                th,
+                                "ส่งออกไปยัง Download/YTForge (MediaStore)",
+                                "Export to Download/YTForge (MediaStore)",
+                            )
+                            .into(),
+                            style: "primary".into(),
+                        });
+                    }
+                    n
+                },
             },
         ],
     }

@@ -149,6 +149,71 @@ pub extern "system" fn Java_app_ytforge_bridge_YtForgeNative_nativeIndexVideoMet
 }
 
 #[no_mangle]
+pub extern "system" fn Java_app_ytforge_bridge_YtForgeNative_nativeInspectStreams(
+    mut env: JNIEnv,
+    _class: JClass,
+    input: JString,
+    optional_player_json: JString,
+) -> jstring {
+    let inp = get_string(&mut env, &input);
+    let pjson = get_string(&mut env, &optional_player_json);
+    let opt = if pjson.trim().is_empty() {
+        None
+    } else {
+        Some(pjson.as_str())
+    };
+    let json = match state::get_global() {
+        Some(st) => serde_json::to_string(&st.inspect_streams(&inp, opt))
+            .unwrap_or_else(|_| r#"{"streams":[],"warnings":["serialize error"]}"#.into()),
+        None => r#"{"streams":[],"warnings":["ytforge not initialized"]}"#.to_string(),
+    };
+    to_jstring(&env, &json)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_ytforge_bridge_YtForgeNative_nativeDownloadStream(
+    mut env: JNIEnv,
+    _class: JClass,
+    url: JString,
+    file_name: JString,
+    connections: jint,
+) -> jstring {
+    let u = get_string(&mut env, &url);
+    let name = get_string(&mut env, &file_name);
+    let conns = if connections <= 0 { 4usize } else { connections as usize };
+    let json = match state::get_global() {
+        Some(st) => serde_json::to_string(&st.start_stream_download(&u, &name, conns))
+            .unwrap_or_else(|_| r#"{"state":"failed","error":"serialize error"}"#.into()),
+        None => r#"{"state":"failed","error":"ytforge not initialized"}"#.to_string(),
+    };
+    to_jstring(&env, &json)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_ytforge_bridge_YtForgeNative_nativeGetDownloadStatus(
+    env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    let json = match state::get_global() {
+        Some(st) => serde_json::to_string(&st.download_status())
+            .unwrap_or_else(|_| r#"{"state":"idle"}"#.into()),
+        None => r#"{"state":"idle"}"#.to_string(),
+    };
+    to_jstring(&env, &json)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_ytforge_bridge_YtForgeNative_nativeCancelDownload(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jboolean {
+    match state::get_global() {
+        Some(st) if st.cancel_download() => JNI_TRUE,
+        _ => JNI_FALSE,
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_app_ytforge_bridge_YtForgeNative_nativeGetFloatingPillEnabled(
     _env: JNIEnv,
     _class: JClass,

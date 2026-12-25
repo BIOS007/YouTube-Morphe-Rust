@@ -7,8 +7,8 @@ import android.util.Log;
 
 /**
  * Lightweight Share-sheet receiver ("YTForge Inspect").
- * Forwards shared YouTube video links/IDs into YTForge Inspector via ACTION_INSPECT_VIDEO
- * without touching YouTube's obfuscated player/feed UI classes.
+ * Forwards shared YouTube video links/IDs directly into YTForge Inspector when warm,
+ * or via ACTION_INSPECT_VIDEO on the launcher activity when cold.
  */
 public final class YtForgeShareActivity extends Activity {
     @Override
@@ -18,14 +18,22 @@ public final class YtForgeShareActivity extends Activity {
             Intent incoming = getIntent();
             String shared = (incoming != null) ? incoming.getStringExtra(Intent.EXTRA_TEXT) : null;
             if (shared != null && !shared.trim().isEmpty()) {
-                Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
-                if (launch != null) {
-                    launch.setAction(YtForgeBridge.ACTION_INSPECT_VIDEO);
-                    launch.putExtra(YtForgeBridge.EXTRA_VIDEO_URL, shared.trim());
-                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                            | Intent.FLAG_ACTIVITY_CLEAR_TOP
-                            | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                    startActivity(launch);
+                String trimmed = shared.trim();
+                Log.i(YtForgeBridge.TAG, "YtForgeShareActivity received: " + trimmed);
+                // If MainActivity is already alive in this process, open Inspector directly
+                // (avoids launcher alias trampoline drops on Morphe Custom branding aliases).
+                if (YtForgeBridge.handleShareDirectIfWarm(trimmed)) {
+                    Log.i(YtForgeBridge.TAG, "YtForgeShareActivity dispatched warm directly");
+                } else {
+                    Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
+                    if (launch != null) {
+                        launch.setAction(YtForgeBridge.ACTION_INSPECT_VIDEO);
+                        launch.putExtra(YtForgeBridge.EXTRA_VIDEO_URL, trimmed);
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                                | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                                | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                        startActivity(launch);
+                    }
                 }
             }
         } catch (Throwable t) {

@@ -99,5 +99,64 @@ public final class YtForgeNative {
         }
     }
 
+    /**
+     * Inspects direct MP4/WebM/HLS URLs, public YouTube URLs (oEmbed), or optional player JSON.
+     */
+    public static native String nativeInspectStreams(String input, String optionalPlayerJson);
+
+    public static String inspectStreamsSafe(String input, String optionalPlayerJson) {
+        if (!loaded || input == null || input.isEmpty()) {
+            return "{\"streams\":[],\"warnings\":[]}";
+        }
+        try {
+            String out = nativeInspectStreams(input, optionalPlayerJson != null ? optionalPlayerJson : "");
+            return out != null ? out : "{\"streams\":[],\"warnings\":[]}";
+        } catch (Throwable t) {
+            return "{\"streams\":[],\"warnings\":[]}";
+        }
+    }
+
+    /**
+     * Starts an async multi-connection Range download inside Rust and returns initial progress JSON.
+     */
+    public static native String nativeDownloadStream(String url, String fileName, int connections);
+
+    public static String downloadStreamSafe(String url, String fileName, int connections) {
+        if (!loaded || url == null || url.isEmpty()) {
+            return "{\"state\":\"failed\",\"error\":\"native unavailable\"}";
+        }
+        try {
+            String out = nativeDownloadStream(url, fileName != null ? fileName : "", connections > 0 ? connections : 4);
+            return out != null ? out : "{\"state\":\"failed\",\"error\":\"null response\"}";
+        } catch (Throwable t) {
+            return "{\"state\":\"failed\",\"error\":\"bridge error\"}";
+        }
+    }
+
+    public static native String nativeGetDownloadStatus();
+
+    public static String getDownloadStatusSafe() {
+        if (!loaded) {
+            return "{\"state\":\"idle\"}";
+        }
+        try {
+            String out = nativeGetDownloadStatus();
+            return out != null ? out : "{\"state\":\"idle\"}";
+        } catch (Throwable t) {
+            return "{\"state\":\"idle\"}";
+        }
+    }
+
+    public static native boolean nativeCancelDownload();
+
+    public static boolean cancelDownloadSafe() {
+        if (!loaded) return false;
+        try {
+            return nativeCancelDownload();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     public static native boolean nativeGetFloatingPillEnabled();
 }

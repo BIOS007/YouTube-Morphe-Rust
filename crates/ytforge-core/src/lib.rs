@@ -5,4 +5,5 @@ pub mod fetcher;
 pub mod integrations;
 pub mod pipeline;
 pub mod registry;
+pub mod streams;
 pub mod ui_wire;

@@ -198,6 +198,21 @@ public final class YtForgeUiRenderer {
                     if (res.has("floating_pill_enabled")) {
                         YtForgeBridge.syncPillFromNative(res.optBoolean("floating_pill_enabled", false));
                     }
+                    final String exportPath = res.optString("export_file_path", "");
+                    final String exportName = res.optString("export_file_name", "");
+                    if (exportPath != null && !exportPath.isEmpty() && !"null".equals(exportPath)) {
+                        final Context appCtx = refs.activity.getApplicationContext();
+                        final boolean isTh = YtForgeBridge.isThai();
+                        YtForgeBridge.runOnWorker(() -> {
+                            String saved = YtForgeStorage.exportToDownloads(appCtx, exportPath, exportName);
+                            YtForgeBridge.runOnMain(() -> {
+                                String msg = (saved != null)
+                                        ? (isTh ? "บันทึกแล้ว: " + saved : "Saved: " + saved)
+                                        : (isTh ? "บันทึกไฟล์ไม่สำเร็จ" : "Failed to save file");
+                                Toast.makeText(appCtx, msg, Toast.LENGTH_LONG).show();
+                            });
+                        });
+                    }
                     JSONObject screen = res.optJSONObject("screen");
                     if (screen != null) {
                         renderJsonScreen(refs, screen.toString());
@@ -445,12 +460,19 @@ public final class YtForgeUiRenderer {
     private static boolean isSlowAction(String actionId) {
         return "lookup_video".equals(actionId)
                 || "lookup_sample".equals(actionId)
-                || "sync_registry".equals(actionId);
+                || "sync_registry".equals(actionId)
+                || "inspect_streams".equals(actionId);
     }
 
     private static String loadingLabelForAction(String actionId, boolean th) {
         if ("lookup_video".equals(actionId) || "lookup_sample".equals(actionId)) {
             return th ? "กำลังตรวจสอบข้อมูลคลิป..." : "Inspecting video...";
+        }
+        if ("inspect_streams".equals(actionId)) {
+            return th ? "กำลังตรวจสอบลิงก์ไฟล์..." : "Inspecting streams...";
+        }
+        if ("download_stream".equals(actionId)) {
+            return th ? "กำลังเริ่มดาวน์โหลด..." : "Starting download...";
         }
         if ("sync_registry".equals(actionId)) {
             return th ? "กำลังซิงก์ปลั๊กอิน..." : "Syncing plugins...";

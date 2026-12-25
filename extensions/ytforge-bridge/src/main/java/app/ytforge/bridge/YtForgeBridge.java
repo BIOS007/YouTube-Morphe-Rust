@@ -231,6 +231,28 @@ public final class YtForgeBridge {
         });
     }
 
+    public static boolean handleShareDirectIfWarm(final String videoUrl) {
+        final Activity act = currentActivity.get();
+        if (!isActivityAlive(act) || isTrampolineActivity(act)) {
+            return false;
+        }
+        Log.i(TAG, "handleShareDirectIfWarm queued for " + act.getClass().getSimpleName());
+        schedulePendingScreen("inspector");
+        WORKER.execute(() -> {
+            if (nativeReady) {
+                YtForgeNative.nativeLookupVideo(videoUrl);
+                // Refresh open inspector dialog cleanly once lookup completes.
+                MAIN.post(() -> {
+                    Activity cur = currentActivity.get();
+                    if (isActivityAlive(cur) && !isTrampolineActivity(cur)) {
+                        YtForgeUiRenderer.show(cur, "inspector");
+                    }
+                });
+            }
+        });
+        return true;
+    }
+
     private static void maybeHandleOpenIntent(Activity activity, Intent intent) {
         try {
             if (intent == null || !isActivityAlive(activity)) return;
@@ -240,11 +262,18 @@ public final class YtForgeBridge {
                 intent.setAction(Intent.ACTION_MAIN);
                 intent.removeExtra(EXTRA_VIDEO_URL);
                 if (videoUrl != null && !videoUrl.isEmpty()) {
+                    Log.i(TAG, "ACTION_INSPECT_VIDEO received: " + videoUrl);
+                    schedulePendingScreen("inspector");
                     WORKER.execute(() -> {
                         if (nativeReady) {
                             YtForgeNative.nativeLookupVideo(videoUrl);
+                            MAIN.post(() -> {
+                                Activity cur = resumedActivity.get();
+                                if (isActivityAlive(cur) && !isTrampolineActivity(cur)) {
+                                    YtForgeUiRenderer.show(cur, "inspector");
+                                }
+                            });
                         }
-                        MAIN.post(() -> schedulePendingScreen("inspector"));
                     });
                     return;
                 }
@@ -282,6 +311,7 @@ public final class YtForgeBridge {
                 return;
             }
             pendingScreen = null;
+            Log.i(TAG, "Opening screen: " + screen);
             YtForgeUiRenderer.show(act, screen);
         } catch (Throwable t) {
             Log.w(TAG, "consumePendingScreen skipped: " + t.getMessage());

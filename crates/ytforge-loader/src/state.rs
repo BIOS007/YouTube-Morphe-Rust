@@ -17,8 +17,12 @@ use ytforge_core::registry::{
     compatible_entries, download_verified_plugin, download_verified_plugin_bytes,
     fetch_registry_index,
 };
+use ytforge_core::streams::{
+    sanitize_file_name, validate_http_url, DownloadProgress, StreamEngine, StreamReport,
+    DEFAULT_DOWNLOAD_CONNECTIONS,
+};
 use ytforge_core::ui_wire::{
-    build_inspector_screen_with_search, build_plugins_screen, build_settings_screen,
+    build_inspector_screen_full, build_plugins_screen, build_settings_screen,
     normalize_lang_pref, resolve_lang, UiActionResult, UiScreen,
 };
 use ytforge_runtime::manager::PluginManager;
@@ -67,15 +71,20 @@ struct MutableState {
     last_summary_badge: String,
     last_search_query: String,
     last_search_body: String,
+    last_stream_url: String,
+    last_stream_summary: String,
+    last_stream_badge: String,
 }
 
 pub struct YtForgeState {
     settings_path: PathBuf,
+    downloads_dir: PathBuf,
     abi: String,
     host_version: String,
     rt: Runtime,
     cache: Arc<CacheStore>,
     fetcher: UnifiedFetcher,
+    streams: StreamEngine,
     inner: Mutex<MutableState>,
 }
 
@@ -139,10 +148,14 @@ impl YtForgeState {
         let settings_path = base_dir.join("settings.json");
         let cache_path = base_dir.join("cache.sqlite");
         let plugins_dir = base_dir.join("plugins");
+        let downloads_dir = base_dir.join("downloads");
+        let _ = std::fs::create_dir_all(&downloads_dir);
 
         let cache = Arc::new(CacheStore::open(&cache_path).map_err(|e| format!("sqlite open: {e}"))?);
         let cfg = AppConfig::default();
-        let fetcher = UnifiedFetcher::new(cfg, Arc::clone(&cache)).map_err(|e| e.to_string())?;
+        let fetcher = UnifiedFetcher::new(cfg.clone(), Arc::clone(&cache)).map_err(|e| e.to_string())?;
+        let streams = StreamEngine::new(cfg.http_timeout_ms.max(30_000), cfg.connect_timeout_ms)
+            .map_err(|e| e.to_string())?;
         let rt = Runtime::new().map_err(|e| format!("tokio init: {e}"))?;
 
         let settings = load_settings(&settings_path);
@@ -152,11 +165,13 @@ impl YtForgeState {
 
         Ok(Self {
             settings_path,
+            downloads_dir,
             abi,
             host_version,
             rt,
             cache,
             fetcher,
+            streams,
             inner: Mutex::new(MutableState {
                 settings,
                 device_lang: "en".into(),
@@ -169,6 +184,9 @@ impl YtForgeState {
                 last_summary_badge: "IDLE".into(),
                 last_search_query: String::new(),
                 last_search_body: String::new(),
+                last_stream_url: String::new(),
+                last_stream_summary: String::new(),
+                last_stream_badge: String::new(),
             }),
         })
     }
@@ -257,7 +275,10 @@ impl YtForgeState {
                     )
                 };
                 let idx_stats = self.cache.index_stats().unwrap_or_default();
-                build_inspector_screen_with_search(
+                let dl = self.streams.status();
+                let dl_status = format_download_status(&dl, th);
+                let can_export = dl.state == "completed" && !dl.file_path.is_empty();
+                build_inspector_screen_full(
                     &guard.settings,
                     &guard.last_video_id,
                     title,
@@ -266,6 +287,11 @@ impl YtForgeState {
                     &guard.last_search_query,
                     &guard.last_search_body,
                     &idx_stats,
+                    &guard.last_stream_url,
+                    &guard.last_stream_summary,
+                    &guard.last_stream_badge,
+                    &dl_status,
+                    can_export,
                     &guard.device_lang,
                 )
             }
@@ -514,8 +540,69 @@ impl YtForgeState {
         }
     }
 
+    pub fn inspect_streams(&self, input: &str, optional_player_json: Option<&str>) -> StreamReport {
+        self.rt
+            .block_on(self.streams.inspect(input, optional_player_json))
+    }
+
+    pub fn start_stream_download(
+        &self,
+        url: &str,
+        file_name: &str,
+        connections: usize,
+    ) -> DownloadProgress {
+        let valid_url = match validate_http_url(url) {
+            Ok(u) => u,
+            Err(e) => {
+                return DownloadProgress {
+                    state: "failed".into(),
+                    url: url.trim().to_string(),
+                    error: e.to_string(),
+                    ..Default::default()
+                };
+            }
+        };
+        let fallback_name = valid_url
+            .rsplit('/')
+            .next()
+            .unwrap_or("ytforge_media.mp4");
+        let safe_name = sanitize_file_name(
+            if file_name.trim().is_empty() {
+                fallback_name
+            } else {
+                file_name
+            },
+            "ytforge_media.mp4",
+        );
+        let dest_path = self.downloads_dir.join(&safe_name);
+        let engine = self.streams.clone();
+        let u = valid_url.clone();
+        let conns = connections.clamp(1, 4);
+        let _ = self.rt.spawn(async move {
+            let _ = engine.download_to_file(&u, &dest_path, conns).await;
+        });
+        DownloadProgress {
+            state: "downloading".into(),
+            url: valid_url,
+            file_path: self.downloads_dir.join(&safe_name).to_string_lossy().to_string(),
+            file_name: safe_name,
+            connections: conns,
+            ..Default::default()
+        }
+    }
+
+    pub fn download_status(&self) -> DownloadProgress {
+        self.streams.status()
+    }
+
+    pub fn cancel_download(&self) -> bool {
+        self.streams.cancel()
+    }
+
     pub fn invoke_action(&self, screen_id: &str, action_id: &str, value: &str) -> UiActionResult {
         let mut toast: Option<String> = None;
+        let mut export_file_path: Option<String> = None;
+        let mut export_file_name: Option<String> = None;
         let mut target_screen = screen_id.to_string();
         let mut ok = true;
         let message: String;
@@ -871,6 +958,128 @@ impl YtForgeState {
                 toast = Some(msg.clone());
                 message = msg;
             }
+            "inspect_streams" => {
+                target_screen = "inspector".into();
+                let raw = value.trim().to_string();
+                let report = self.inspect_streams(&raw, None);
+                let mut lines = Vec::new();
+                if !report.title.is_empty() {
+                    lines.push(format!("{} — {}", report.title, report.author));
+                }
+                for (i, s) in report.streams.iter().take(6).enumerate() {
+                    let size_txt = s
+                        .content_length
+                        .map(|b| format!("{:.2} MiB", b as f64 / (1024.0 * 1024.0)))
+                        .unwrap_or_else(|| "unknown size".into());
+                    let range_txt = if s.supports_range { "Range OK" } else { "Single" };
+                    let q = if s.quality_label.is_empty() {
+                        s.container.as_str()
+                    } else {
+                        s.quality_label.as_str()
+                    };
+                    lines.push(format!(
+                        "{}. {} {} • {} • {}",
+                        i + 1,
+                        q,
+                        s.container,
+                        size_txt,
+                        range_txt
+                    ));
+                }
+                for w in &report.warnings {
+                    lines.push(format!("Note: {w}"));
+                }
+                let badge = if !report.streams.is_empty() {
+                    format!("{} STREAM(S)", report.streams.len())
+                } else if !report.title.is_empty() {
+                    "OEMBED".into()
+                } else {
+                    "EMPTY".into()
+                };
+                let preferred_url = report
+                    .streams
+                    .first()
+                    .map(|s| s.url.clone())
+                    .unwrap_or_else(|| raw.clone());
+                if let Ok(mut g) = self.inner.lock() {
+                    g.last_stream_url = preferred_url;
+                    g.last_stream_summary = lines.join("\n");
+                    g.last_stream_badge = badge;
+                    g.last_status = format!("Inspected streams ({})", report.streams.len());
+                }
+                message = format!("Found {} stream(s)", report.streams.len());
+            }
+            "download_stream" => {
+                target_screen = "inspector".into();
+                let url = if !value.trim().is_empty() {
+                    value.trim().to_string()
+                } else {
+                    self.inner
+                        .lock()
+                        .map(|g| g.last_stream_url.clone())
+                        .unwrap_or_default()
+                };
+                if url.is_empty() {
+                    ok = false;
+                    message = if th {
+                        "กรุณาวางลิงก์ไฟล์ก่อนดาวน์โหลด".into()
+                    } else {
+                        "Enter a direct media link first".into()
+                    };
+                    toast = Some(message.clone());
+                } else {
+                    let prog = self.start_stream_download(&url, "", DEFAULT_DOWNLOAD_CONNECTIONS);
+                    if prog.state == "failed" {
+                        ok = false;
+                        message = prog.error.clone();
+                    } else {
+                        message = if th {
+                            format!("เริ่มดาวน์โหลด {} แล้ว", prog.file_name)
+                        } else {
+                            format!("Downloading {}", prog.file_name)
+                        };
+                    }
+                    toast = Some(message.clone());
+                }
+            }
+            "refresh_download" => {
+                target_screen = "inspector".into();
+                let prog = self.download_status();
+                message = format_download_status(&prog, th);
+            }
+            "cancel_download" => {
+                target_screen = "inspector".into();
+                let cancelled = self.cancel_download();
+                message = if cancelled {
+                    if th { "ยกเลิกการดาวน์โหลดแล้ว".into() } else { "Download cancelled".into() }
+                } else if th {
+                    "ไม่มีการดาวน์โหลดที่ทำงานอยู่".into()
+                } else {
+                    "No active download".into()
+                };
+                toast = Some(message.clone());
+            }
+            "export_download" => {
+                target_screen = "inspector".into();
+                let prog = self.download_status();
+                if prog.state == "completed" && !prog.file_path.is_empty() {
+                    export_file_path = Some(prog.file_path);
+                    export_file_name = Some(prog.file_name.clone());
+                    message = if th {
+                        format!("กำลังบันทึก {} ไปที่ Downloads...", prog.file_name)
+                    } else {
+                        format!("Saving {} to Downloads...", prog.file_name)
+                    };
+                } else {
+                    ok = false;
+                    message = if th {
+                        "ยังไม่มีไฟล์ที่ดาวน์โหลดเสร็จ".into()
+                    } else {
+                        "No completed file to save".into()
+                    };
+                }
+                toast = Some(message.clone());
+            }
             other if other.starts_with("toggle_plugin:") => {
                 let plugin_id = other.trim_start_matches("toggle_plugin:").to_string();
                 let enable = value == "true";
@@ -903,6 +1112,59 @@ impl YtForgeState {
             toast,
             lang: resolved_lang,
             floating_pill_enabled: self.is_floating_pill_enabled(),
+            export_file_path,
+            export_file_name,
         }
+    }
+}
+
+fn format_download_status(prog: &DownloadProgress, th: bool) -> String {
+    match prog.state.as_str() {
+        "idle" => {
+            if th {
+                "พร้อมใช้งาน".into()
+            } else {
+                "Idle".into()
+            }
+        }
+        "downloading" => {
+            if prog.total_bytes > 0 {
+                let pct = (prog.downloaded_bytes.saturating_mul(100)) / prog.total_bytes;
+                format!(
+                    "{}% ({:.2}/{:.2} MiB, {}x)",
+                    pct,
+                    prog.downloaded_bytes as f64 / (1024.0 * 1024.0),
+                    prog.total_bytes as f64 / (1024.0 * 1024.0),
+                    prog.connections.max(1)
+                )
+            } else {
+                format!(
+                    "{:.2} MiB...",
+                    prog.downloaded_bytes as f64 / (1024.0 * 1024.0)
+                )
+            }
+        }
+        "completed" => {
+            let mode = if prog.used_range {
+                format!("{}x Range", prog.connections.max(1))
+            } else {
+                "1x".into()
+            };
+            let base = format!(
+                "{} ({:.2} MiB • {mode})",
+                prog.file_name,
+                prog.downloaded_bytes as f64 / (1024.0 * 1024.0)
+            );
+            if prog.container_summary.is_empty() {
+                base
+            } else {
+                format!("{base} • {}", prog.container_summary)
+            }
+        }
+        "cancelled" => {
+            if th { "ยกเลิกแล้ว".into() } else { "Cancelled".into() }
+        }
+        "failed" => format!("Failed: {}", prog.error),
+        other => other.to_string(),
     }
 }
